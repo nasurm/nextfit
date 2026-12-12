@@ -232,6 +232,6 @@ details.tool[open] > summary::after { content: "−"; }
   .kinds { grid-template-columns: 1fr 1fr; margin-top: 12px; }
   .pick .lede { display: none; }
   .kind { padding: 10px 12px 12px; } .kind .pic { margin-bottom: 4px; } .kind .pic svg { width: 52px; height: 36px; }
-  .stack { gap: 6px; margin-top: 12px; } details.tool { padding: 10px 12px; } details.tool > summary h3 { font-size: 15px; margin-top: 2px; }
+  .stack { gap: 6px; margin-top: 12px; } details.tool { padding: 8px 12px; } details.tool > summary h3 { font-size: 15px; margin-top: 2px; }
 }
 @media (max-width: 520px) and (max-height: 700px) { .kind small { display: none; } }
