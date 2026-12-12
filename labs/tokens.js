@@ -12,7 +12,7 @@
       step: "{n}/5", spot: "Which one uses fewer tokens?", right: "Right.", wrong: "It's the other one.",
       saved: "{p}% fewer tokens", tk: "~{n} tokens", tk_b: "billed as ~{n} tokens", finish: "See my habits",
       side_h: "Tokens per ask", side_avg: "fewer tokens on average", side_empty: "Your picks show up here.",
-      done_h: "Your five habits", done_p: "On these asks the lean version used about {p}% fewer tokens. You spotted it {n} times out of 5.",
+      done_h: "Your five habits", done_p: "On these asks the lean version used about {p}% fewer tokens. You spotted it in {n} of 5.",
       done_chat: "On a ChatGPT, Claude or Gemini plan, that means hitting your usage limit later.",
       done_code: "On a Claude Code or Cursor plan your limits last longer; on API pricing it's the same cut on the bill.",
       done_api: "On API pricing, that's roughly the same cut on your bill.",
