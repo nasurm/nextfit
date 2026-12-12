@@ -2,7 +2,7 @@
    One file, kept in nasurm/lab (bar/bar.js) and copied into each site, so a site never waits on another to load.
    It draws in its own shadow root, so a site's styles can't break it and it can't break the site's.
    Add it with <script src="/bar.js" defer></script>; it follows the page's lang (ar/en) and dark/light theme.
-   It sets --family-bar on <html> (32px) so a page sized to the window can use calc(100dvh - var(--family-bar, 0px)). */
+   It sets --family-bar on <html> (32px, 26px on short screens) so a page sized to the window can use calc(100dvh - var(--family-bar, 0px)). */
 (function () {
   if (document.getElementById("family-bar")) return;
   var SITES = [
@@ -32,7 +32,7 @@
     var ar = (root.lang || "").slice(0, 2) === "ar", d = dark();
     sh.innerHTML = "<style>" +
       ":host{all:initial;display:block}" +
-      "nav{box-sizing:border-box;display:flex;align-items:center;gap:2px;height:32px;padding:0 10px;overflow-x:auto;scrollbar-width:none;" +
+      "nav{box-sizing:border-box;display:flex;align-items:center;gap:2px;height:var(--family-bar,32px);padding:0 10px;overflow-x:auto;scrollbar-width:none;" +
       "font:600 12px/1 system-ui,-apple-system,'Segoe UI','IBM Plex Sans Arabic',sans-serif;letter-spacing:0;" +
       "background:" + (d ? "#0B0F16" : "#F4F5F7") + ";border-bottom:1px solid " + (d ? "#1E2532" : "#E4E7EC") + "}" +
       "nav::-webkit-scrollbar{display:none}" +
@@ -52,7 +52,10 @@
     if (!document.body) return;
     document.body.insertBefore(host, document.body.firstChild);
     // pages that fill the window (height: 100dvh) subtract this so nothing is pushed below the fold
-    root.style.setProperty("--family-bar", "32px");
+    // 32px, or 26px on short screens (small phones), where every line of a page that fits the window counts
+    var st = document.createElement("style");
+    st.textContent = ":root{--family-bar:32px}@media (max-height:700px){:root{--family-bar:26px}}";
+    (document.head || root).appendChild(st);
     draw();
     // redraw when the page switches language or theme
     new MutationObserver(draw).observe(root, { attributes: true, attributeFilter: ["lang", "data-theme", "dir"] });
