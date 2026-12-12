@@ -20,6 +20,12 @@
   function dark() {
     var t = root.getAttribute("data-theme");
     if (t) return t !== "light";
+    // no theme set: go by how dark the page itself is painted (a site may be dark by default whatever the system says)
+    var els = [document.body, root];
+    for (var i = 0; i < els.length; i++) {
+      var m = els[i] && getComputedStyle(els[i]).backgroundColor.match(/[\d.]+/g);
+      if (m && (m.length < 4 || +m[3] > 0.5)) return (0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2]) < 128;
+    }
     return matchMedia && matchMedia("(prefers-color-scheme: dark)").matches;
   }
   function draw() {
