@@ -32,7 +32,7 @@
       q_ai: "Will it use an AI model?", q_ai_d: "Yes adds an AI model, free ones first.",
       q_paid: "Is it a business?", q_paid_d: "People pay, or it sells something. Some free plans don't allow that, so the picks change.",
       q_priv: "Will it hold private data?", q_priv_d: "Customers, health or money. Yes keeps the AI on your own machine.",
-      tap: "Tap a tool for why, what's free and when you'd pay.", change: "Change answers"
+      tap: "Tap a tool for details.", checked_s: "Free limits checked {d}. Plans change.", change: "Change answers"
     },
     ar: {
       kick: "دقيقة · مجانًا", h1: "بإيش <em>أبنيه؟</em>", win: "أدوات مجانية أول، والشرط مكتوب بوضوح.",
@@ -63,7 +63,7 @@
       q_ai: "بيستخدم نموذج ذكاء اصطناعي؟", q_ai_d: "نعم تضيف نموذج ذكاء، والمجاني أول.",
       q_paid: "هو مشروع تجاري؟", q_paid_d: "الناس تدفع، أو يبيع شي. بعض الخطط المجانية ما تسمح بهذا، فتتغير الاختيارات.",
       q_priv: "بيكون فيه بيانات خاصة؟", q_priv_d: "عملاء أو صحة أو فلوس. نعم تخلي الذكاء على جهازك.",
-      tap: "اضغط على أي أداة تشوف ليش، ووش المجاني، ومتى بتدفع.", change: "غيّر الإجابات"
+      tap: "اضغط على أي أداة للتفاصيل.", checked_s: "الحدود المجانية متحققة بتاريخ {d}. الخطط تتغير.", change: "غيّر الإجابات"
     }
   };
   // each tool: its name, why (by language), what's free, when you'd pay, and its own pricing or limits page
@@ -202,7 +202,7 @@
       }).join("") + "</div>" +
       (CFG.lessons && CFG.lessons[S.kind] ? '<div class="cta"><a class="btn" href="' + esc(CFG.lessons[S.kind].href) + '">' + esc(CFG.lessons[S.kind][L()] || CFG.lessons[S.kind].ar) + ARR + "</a></div>" : "") +
       '<div class="row"><button type="button" class="btn pri" data-copy>' + esc(t("copy")) + '</button><button type="button" class="btn sm" data-back>' + esc(t("change")) + '</button><button type="button" class="link" data-again>' + esc(t("again")) + "</button></div>" +
-      '<p class="empty-note" style="margin-top:12px">' + esc(t("checked", { d: CHECKED })) + "</p></div>";
+      '<p class="empty-note" style="margin-top:8px">' + esc(t(wide ? "checked" : "checked_s", { d: CHECKED })) + "</p></div>";
   }
   function side() {
     var el = $("side"); el.hidden = !S.kind;
