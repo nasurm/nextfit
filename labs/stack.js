@@ -7,8 +7,7 @@
       kick: "1 min · free", h1: "What should I <em>build it with?</em>", win: "A free-first stack, with the catch spelled out.",
       lede: "Pick what you're building, then a few yes or no questions. Every pick says why, what's free, and when you'd start paying.",
       pick: "What are you building?", q: "A few questions", go: "Show my stack", again: "Start over",
-      k_site: "A website", k_site_d: "Landing page, portfolio, docs",
-      k_app: "A web app", k_app_d: "Accounts and saved data",
+      k_site: "A website", k_site_d: "Portfolio, docs, or an app with sign-in",
       k_ai: "An AI assistant", k_ai_d: "A chatbot or helper on your data",
       k_bot: "A bot or API", k_bot_d: "Telegram, WhatsApp, a backend",
       k_store: "A shop", k_store_d: "Sell products or bookings",
@@ -38,8 +37,7 @@
       kick: "دقيقة · مجانًا", h1: "بإيش <em>أبنيه؟</em>", win: "أدوات مجانية أول، والشرط مكتوب بوضوح.",
       lede: "اختر وش تبني، وبعدها كم سؤال نعم أو لا. كل اختيار يقول ليش، وش المجاني فيه، ومتى بتبدأ تدفع.",
       pick: "وش تبني؟", q: "كم سؤال", go: "ورني أدواتي", again: "ابدأ من جديد",
-      k_site: "موقع", k_site_d: "صفحة تعريفية، معرض أعمال، توثيق",
-      k_app: "تطبيق ويب", k_app_d: "حسابات وبيانات محفوظة",
+      k_site: "موقع", k_site_d: "معرض أعمال، توثيق، أو تطبيق بتسجيل دخول",
       k_ai: "مساعد ذكاء اصطناعي", k_ai_d: "شات بوت أو مساعد على بياناتك",
       k_bot: "بوت أو API", k_bot_d: "تيليجرام، واتساب، خادم",
       k_store: "متجر", k_store_d: "تبيع منتجات أو حجوزات",
@@ -128,10 +126,11 @@
     var k = o.kind, s = [], warn = [];
     function add(role, id) { if (!s.some(function (x) { return x.id === id; })) s.push({ role: role, id: id }); }
     var front = o.paid ? "cfpages" : "ghpages";
-    if (o.paid && k === "site") warn.push("w_paid_gh");
-    if (k === "site") add("r_host", front);
-    if (k === "app" || k === "ai") { add("r_front", "cfpages"); add("r_logic", "workers"); }
-    if (k === "app") add("r_data", "supabase");
+    // a website with sign-in is a web app: it needs server logic and a database, so it starts on Cloudflare
+    var webapp = k === "site" && o.login;
+    if (o.paid && k === "site" && !webapp) warn.push("w_paid_gh");
+    if (k === "site" && !webapp) add("r_host", front);
+    if (webapp || k === "ai") { add("r_front", "cfpages"); add("r_logic", "workers"); }
     if (k === "store") { add("r_front", "cfpages"); add("r_pay", "checkout"); add("r_logic", "workers"); }
     if (k === "bot") { add("r_logic", "workers"); add("r_server", o.paid ? "oracle" : "render"); }
     if (k === "mobile") { add("r_app", "pwa"); add("r_front", "cfpages"); add("r_app", "expo"); }
@@ -144,16 +143,15 @@
     return { s: s, warn: warn };
   }
   var KEY = STORE + "-stack", FRESH = { kind: "", login: false, ai: false, paid: false, priv: false, step: 0, done: false }, S = Object.assign({}, FRESH);
-  try { var saved = JSON.parse(localStorage.getItem(KEY) || "null"); if (saved && typeof saved.kind === "string") S = Object.assign({}, FRESH, saved); } catch (e) {}
+  try { var saved = JSON.parse(localStorage.getItem(KEY) || "null"); if (saved && typeof saved.kind === "string") { S = Object.assign({}, FRESH, saved); if (S.kind === "app") { S.kind = "site"; S.login = true; } } } catch (e) {}
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
-  var KINDS = ["site", "app", "ai", "store", "bot", "mobile", "auto"], OPTS = ["login", "ai", "paid", "priv"];
+  var KINDS = ["site", "ai", "store", "bot", "mobile", "auto"], OPTS = ["login", "ai", "paid", "priv"];
   function tl(id) { return TOOLS[id][L()]; }
   // the questions that matter for this kind: an AI assistant always uses a model, so it skips that one
   function qs() { return OPTS.filter(function (q) { return !(q === "ai" && S.kind === "ai"); }); }
   // a small drawing of each kind of build, in the page's ink with one colour from the five
   var PIC = {
     site: '<rect x="4" y="4" width="56" height="36" rx="4"/><path d="M4 12h56"/><rect x="11" y="18" width="24" height="5" rx="2" class="f"/><path d="M11 29h38M11 34h28"/>',
-    app: '<rect x="4" y="4" width="56" height="36" rx="4"/><path d="M4 12h56M20 12v28"/><circle cx="12" cy="19" r="3" class="f"/><path d="M8 27h8M8 32h8M26 19h26M26 25h26M26 31h18"/>',
     ai: '<rect x="4" y="5" width="34" height="14" rx="7"/><circle cx="14" cy="12" r="1.3" class="d"/><circle cx="21" cy="12" r="1.3" class="d"/><circle cx="28" cy="12" r="1.3" class="d"/><rect x="22" y="24" width="38" height="15" rx="7.5" class="f s"/><path d="M29 31.5h24"/>',
     bot: '<path d="M14 6c-4 0-5 2-5 6v5c0 3-2 5-4 5 2 0 4 2 4 5v5c0 4 1 6 5 6M50 6c4 0 5 2 5 6v5c0 3 2 5 4 5-2 0-4 2-4 5v5c0 4-1 6-5 6"/><path d="M22 22h18m-6-6 6 6-6 6" class="s"/>',
     store: '<path d="M14 16h36l-3 24H17z"/><path d="M24 16v-3a8 8 0 0 1 16 0v3"/><circle cx="32" cy="28" r="5" class="f"/>',
@@ -192,7 +190,7 @@
   // the last page: the stack, one line per tool, opened for the details
   function result() {
     var r = build(S), wide = matchMedia("(min-width: 860px)").matches;
-    return '<div class="enter">' + what() + '<h2 id="st-h" tabindex="-1">' + esc(t("res_h")) + '</h2><p class="lede">' + esc(wide ? t("res_p") : t("tap")) + "</p>" +
+    return '<div class="enter">' + what() + '<h2 id="st-h" tabindex="-1">' + esc(t("res_h")) + "</h2>" + (wide ? '<p class="lede">' + esc(t("res_p")) + "</p>" : "") +
       (r.warn.length ? '<ul class="tips">' + r.warn.map(function (w) { return "<li><b>" + esc(t("warn")) + ":</b> " + esc(t(w)) + "</li>"; }).join("") + "</ul>" : "") +
       '<div class="stack">' + r.s.map(function (x, i) {
         var d = tl(x.id);
@@ -202,7 +200,7 @@
       }).join("") + "</div>" +
       (CFG.lessons && CFG.lessons[S.kind] ? '<div class="cta"><a class="btn" href="' + esc(CFG.lessons[S.kind].href) + '">' + esc(CFG.lessons[S.kind][L()] || CFG.lessons[S.kind].ar) + ARR + "</a></div>" : "") +
       '<div class="row"><button type="button" class="btn pri" data-copy>' + esc(t("copy")) + '</button><button type="button" class="btn sm" data-back>' + esc(t("change")) + '</button><button type="button" class="link" data-again>' + esc(t("again")) + "</button></div>" +
-      '<p class="empty-note" style="margin-top:8px">' + esc(t(wide ? "checked" : "checked_s", { d: CHECKED })) + "</p></div>";
+      '<p class="empty-note" style="margin-top:2px">' + esc(t(wide ? "checked" : "checked_s", { d: CHECKED })) + "</p></div>";
   }
   function side() {
     var el = $("side"); el.hidden = !S.kind;
