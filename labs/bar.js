@@ -5,12 +5,11 @@
    It sets --family-bar on <html> (32px, 26px on short screens) so a page sized to the window can use calc(100dvh - var(--family-bar, 0px)). */
 (function () {
   if (document.getElementById("family-bar")) return;
+  // only the sites that belong together: learn AI (Zadia), try it hands-on (Lab), pick the tools (Nextfit)
   var SITES = [
-    { host: "nassirmajed.sa", url: "https://nassirmajed.sa/", en: "All projects", ar: "كل المشاريع" },
     { host: "zadia.nassirmajed.sa", url: "https://zadia.nassirmajed.sa/", en: "Zadia", ar: "زاديا" },
-    { host: "nextfit.dev", url: "https://nextfit.dev/", en: "Nextfit", ar: "Nextfit" },
     { host: "lab.nassirmajed.sa", url: "https://lab.nassirmajed.sa/", en: "Lab", ar: "المختبر" },
-    { host: "tech.nassirmajed.sa", url: "https://tech.nassirmajed.sa/", en: "Tech stack", ar: "التقنيات" }
+    { host: "nextfit.dev", url: "https://nextfit.dev/", en: "Nextfit", ar: "Nextfit" }
   ];
   var root = document.documentElement, here = location.hostname.replace(/^www\./, "");
   var host = document.createElement("div");
@@ -42,7 +41,7 @@
       "a[aria-current]{color:" + (d ? "#F2F4F7" : "#111827") + ";background:" + (d ? "#1A2130" : "#FFFFFF") + ";box-shadow:0 0 0 1px " + (d ? "#283040" : "#D9DEE6") + "}" +
       "i{width:6px;height:6px;border-radius:2px;margin-inline-end:6px;background:currentColor;opacity:.55}" +
       "a[aria-current] i{opacity:1}" +
-      "</style><nav dir=\"" + (ar ? "rtl" : "ltr") + "\" aria-label=\"" + (ar ? "مواقع العائلة" : "Family of sites") + "\">" +
+      "</style><nav dir=\"" + (ar ? "rtl" : "ltr") + "\" aria-label=\"" + (ar ? "مواقع التعلّم" : "Learning sites") + "\">" +
       SITES.map(function (s) {
         var cur = here === s.host;
         return "<a href=\"" + s.url + "\"" + (cur ? " aria-current=\"page\"" : "") + "><i aria-hidden=\"true\"></i>" + (ar ? s.ar : s.en) + "</a>";
