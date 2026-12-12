@@ -88,7 +88,7 @@ svg { flex: none; }
 [dir="rtl"] .en { text-align: right; }
 
 /* the shell: edge to edge, exactly one screen tall; only the long parts scroll inside it */
-.app { display: grid; grid-template-columns: 250px minmax(0, 1fr); height: 100vh; height: 100dvh; overflow: hidden; }
+.app { display: grid; grid-template-columns: 250px minmax(0, 1fr); height: calc(100vh - var(--family-bar, 0px)); height: calc(100dvh - var(--family-bar, 0px)); overflow: hidden; }
 
 /* sidebar */
 .side { border-inline-end: 1px solid var(--line); padding: 18px 12px 12px; display: flex; flex-direction: column; gap: 12px; background: var(--side); overflow-x: hidden; overflow-y: auto; scrollbar-width: none; min-width: 0; }
@@ -636,7 +636,7 @@ body:has(.nt-card) .ixt { display: none; }
 @media (prefers-reduced-motion: reduce) { .toast, .rcard { transition: none; } }
 /* the 3D map of where repos sit (hero3d/), on the landing only: the page then scrolls, the search stays on top and the
    list keeps a screen of its own below. A search, a topic, a filter or a project puts the page back as it was. */
-.hero3d-wrap .hero3d { width: min(100%, calc((100dvh - 200px) * 12 / 7)); margin-inline: auto; }
+.hero3d-wrap .hero3d { width: min(100%, calc((100dvh - 200px - var(--family-bar, 0px)) * 12 / 7)); margin-inline: auto; }
 .has3d .feat-wrap { display: none; }
 .topicview .feat-wrap, .has3d.topicview .feat-wrap { display: grid; }  /* the rising projects pulse inside the map instead */
 .hero3d-wrap { flex: none; min-width: 0; }
@@ -651,7 +651,7 @@ body:has(.nt-card) .ixt { display: none; }
 @media (min-width: 821px) {
   .has3d:not(.viewing):not(.narrowed) .main { overflow-y: auto; scrollbar-width: thin; }
   .has3d:not(.viewing):not(.narrowed) .topbar { position: sticky; top: 0; z-index: 4; margin-block: -8px; padding-block: 8px; background: var(--app); }
-  .has3d:not(.viewing):not(.narrowed) .list-wrap { flex: none; height: calc(100dvh - 86px); }
+  .has3d:not(.viewing):not(.narrowed) .list-wrap { flex: none; height: calc(100dvh - 86px - var(--family-bar, 0px)); }
 }
 @media print { .side, .topbar, .filters, .feat-wrap, .p-bar, .vbar { display: none !important; } .app { display: block; height: auto; } .list { overflow: visible; } }
 /* iPhones zoom the whole page in when you tap a field whose text is under 16px, and stay zoomed. */
@@ -662,6 +662,7 @@ body:has(.nt-card) .ixt { display: none; }
 <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.15.1/dist/gsap.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/lenis@1.3.27/dist/lenis.min.js"></script>
 <link rel="stylesheet" href="hero3d/nextfit-hero3d.css?v=5">
+<script src="/bar.js" defer></script>
 </head>
 <body>
 <div class="app">

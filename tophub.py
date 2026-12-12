@@ -3730,15 +3730,27 @@ LABS = {
     "prompts": ("Prompt lab", "Learn to ask AI for what you want: the result, context, a real example, a quick look at what works, and room for its questions, side-by-side examples, and a "
                 "live check for your own prompt. Free, in English and Arabic."),
     "tokens": ("Token lab", "Same results, fewer tokens: five habits for chat apps, coding agents and paid APIs, "
-               "and a rough token count for anything you paste. Free, in English and Arabic."),
+               "how a model cuts your text into tokens, and what a call costs. Free, in English and Arabic."),
+    "stack": ("Stack picker", "Say what you're building and get a free-first stack: why each tool, what's free, and when you'd start paying. "
+              "Free, in English and Arabic."),
 }
+# The labs' engines (and the family bar) live once in nasurm/lab and are copied into labs/ by its sync.sh; Nextfit
+# brings its own look (LAB_HTML and its colour tokens) and this config.
+LAB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "labs")
+LAB_CFG = {"brand": "Nextfit", "store": "nextfit", "cta": True, "links": {"prompts": "/prompts", "tokens": "/tokens", "stack": "/stack"}}
 
 
-def _lab(key, script):
-    """The two labs share one page shell: Nextfit's tokens and fonts, the Prompts | Tokens switch, the step bar, a stage
-    and a side panel. Everything runs in the browser: nothing typed is sent anywhere, and no AI is called."""
+def _lab_file(name):
+    with open(os.path.join(LAB_DIR, name), encoding="utf-8") as f:
+        return f.read()
+
+
+def _lab(key, engine):
+    """The labs share one page shell: Nextfit's tokens and fonts, the Prompts | Tokens | Stack switch, the step bar, a
+    stage and a side panel. Everything runs in the browser: nothing typed is sent anywhere, and no AI is called."""
     title, desc = LABS[key]
-    page = LAB_HTML.replace("%%SCRIPT%%", "(function () {\n" + LAB_COMMON_JS + script + "\n})();")
+    script = ("window.LAB_CFG = " + json.dumps(LAB_CFG) + ";\n(function () {\n" + _lab_file("core.js") + _lab_file(engine) + "\n})();")
+    page = LAB_HTML.replace("%%LABCSS%%", _lab_file("labs.css")).replace("%%SCRIPT%%", script)
     page = page.replace(f'data-lab="{key}"', f'data-lab="{key}" aria-current="page"')
     return (page.replace("%%TOKENS%%", _site_tokens()).replace("%%SITE%%", SITE).replace("%%PATH%%", "/" + key)
             .replace("%%TITLE%%", title).replace("%%DESC%%", html.escape(desc)))
@@ -3746,12 +3758,17 @@ def _lab(key, script):
 
 def lab_page():
     """/prompts: the Prompt lab. The five parts of a clear prompt, a pick-the-better-one per part, and a box to practise in."""
-    return _lab("prompts", PROMPT_LAB_JS)
+    return _lab("prompts", "prompt.js")
 
 
 def token_lab_page():
-    """/tokens: the Token lab. Five habits that cut tokens for chat apps, coding agents or APIs, then a rough count."""
-    return _lab("tokens", TOKEN_LAB_JS)
+    """/tokens: the Token lab. Five habits that cut tokens, how a model cuts text, a rough count and a cost estimate."""
+    return _lab("tokens", "tokens.js")
+
+
+def stack_lab_page():
+    """/stack: the Stack picker. What you're building and four yes/no questions give a free-first stack with its limits."""
+    return _lab("stack", "stack.js")
 
 
 LAB_HTML = r"""<!doctype html><html lang="en" dir="ltr" data-theme="dark"><head><meta charset="utf-8">
@@ -3761,6 +3778,7 @@ LAB_HTML = r"""<!doctype html><html lang="en" dir="ltr" data-theme="dark"><head>
 <meta property="og:title" content="%%TITLE%% · Nextfit"><meta property="og:description" content="%%DESC%%">
 <meta name="twitter:card" content="summary"><meta name="theme-color" content="#0F141D">
 <link rel="icon" type="image/png" sizes="32x32" href="/brand/icon-32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<script src="/bar.js" defer></script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
 <script>(function(){var d=document.documentElement,g=function(k){try{return localStorage.getItem("nextfit-"+k)}catch(e){return null}};
@@ -3768,193 +3786,12 @@ var q=/[?&]lang=(ar|en)\b/.exec(location.search),l=q?q[1]:g("lang")||((navigator
 d.lang=l;d.dir=l==="ar"?"rtl":"ltr";d.setAttribute("data-theme",g("mode")==="light"?"light":"dark")})();</script>
 <style>
 %%TOKENS%%
-* { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; background: var(--app); }
-body { margin: 0; background: var(--glow), var(--app); color: var(--ink); font: 14px/1.6 var(--font); letter-spacing: -.005em; -webkit-font-smoothing: antialiased; min-height: 100dvh; }
-:root[lang="ar"] body { letter-spacing: 0; line-height: 1.8; }
-a { color: inherit; } button, textarea { font: inherit; color: inherit; } button { cursor: pointer; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 10px; }
-[hidden] { display: none !important; }
-[tabindex="-1"]:focus, [tabindex="-1"]:focus-visible { outline: none; }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
-/* the five parts: each has a colour AND its name everywhere, so colour is never the only cue */
-:root { --p-goal: var(--accent); --p-context: var(--biz); --p-research: var(--tech); --p-ask: var(--new); --p-example: var(--maybe); }
-.pg { max-width: 1040px; margin: 0 auto; padding: 14px 16px 32px; }
-.top { display: flex; align-items: center; gap: 6px; margin-bottom: 18px; }
-.logo { flex: 1; display: flex; text-decoration: none; }
-.logo img { display: block; height: 26px; width: auto; } .logo .wm-light, :root[data-theme="light"] .logo .wm-dark { display: none; } :root[data-theme="light"] .logo .wm-light { display: block; }
-.tools { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 13px; background: var(--surface); border: 1px solid var(--line); }
-.ibtn { width: 32px; height: 32px; flex: none; display: inline-grid; place-items: center; border: 0; border-radius: 10px; background: transparent; color: var(--muted); font-weight: 700; line-height: 1; }
-.ibtn:hover { background: var(--soft); color: var(--ink); } .ibtn svg { width: 16px; height: 16px; display: block; } .ibtn > span { display: grid; place-items: center; }
-#lang { font: 500 15px/1 "IBM Plex Sans Arabic", var(--font); padding: 0 0 3px; }
-:root[lang="ar"] #lang { font: 700 11.5px/1 "Manrope", var(--font); letter-spacing: .04em; padding: 0; }
-#theme .i-moon, :root[data-theme="light"] #theme .i-sun { display: none; } :root[data-theme="light"] #theme .i-moon { display: grid; }
-@media (max-width: 520px) { .ibtn { width: 36px; height: 36px; } }
-
-/* progress: five segments, one per part */
-.steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 0 0 18px; padding: 0; list-style: none; }
-.steps button { width: 100%; display: grid; gap: 6px; padding: 0; border: 0; background: none; text-align: start; color: var(--muted); font-size: 11.5px; font-weight: 700; }
-.steps button:disabled { cursor: default; }
-.steps i { display: block; height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; }
-.steps i::after { content: ""; display: block; height: 100%; width: 0; background: var(--c); transition: width .4s cubic-bezier(.2,.8,.2,1); }
-.steps .done i::after, .steps .now i::after { width: 100%; } .steps .now i::after { opacity: .45; }
-.steps .done, .steps .now { color: var(--ink2); } .steps .now { color: var(--ink); }
-.steps .ck { color: var(--worth); margin-inline-start: 4px; }
-@media (max-width: 520px) { .steps span { display: none; } }
-@media (max-width: 859px) { .steps { position: sticky; top: 0; z-index: 5; margin-inline: -16px; padding: 10px 16px; background: color-mix(in srgb, var(--app) 88%, transparent); backdrop-filter: blur(8px); } }
-.score { display: inline-flex; align-items: center; gap: 6px; margin-inline-start: 8px; padding: 2px 9px; border-radius: 99px; background: var(--worth-bg); border: 1px solid var(--worth-line); color: var(--worth); font-size: 12px; font-weight: 800; vertical-align: 2px; }
-.score.bump { animation: bump .5s cubic-bezier(.2,.9,.3,1.6); }
-@keyframes bump { 40% { transform: scale(1.35); } }
-.opt { position: relative; overflow: visible; }
-.opt.wrong.now { animation: shake .45s; }
-@keyframes shake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
-.boom { position: absolute; width: 8px; height: 8px; border-radius: 2px; pointer-events: none; left: var(--x0); top: var(--y0); background: var(--c); animation: boom .8s cubic-bezier(.1,.8,.3,1) forwards; }
-@keyframes boom { to { transform: translate(var(--dx), var(--dy)) rotate(var(--r)); opacity: 0; } }
-.badge { position: relative; }
-
-.grid { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); align-items: start; }
-@media (min-width: 860px) { .grid { grid-template-columns: minmax(0, 1fr) 340px; } .side { position: sticky; top: 16px; } }
-.stage { outline: none; }
-@media (min-width: 860px) { .stage { min-height: 420px; } }
-.enter { animation: enter .35s cubic-bezier(.2,.8,.2,1) both; }
-@keyframes enter { from { opacity: 0; transform: translateY(10px); } }
-
-.kick { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: var(--accent-ink); background: var(--accent-soft); border: 1px solid var(--accent-line); padding: 4px 10px; border-radius: 99px; }
-h1 { margin: 14px 0 0; font-size: clamp(30px, 6vw, 44px); line-height: 1.05; font-weight: 800; letter-spacing: -.04em; }
-h1 em { font-style: normal; color: var(--accent); }
-:root[lang="ar"] h1 { letter-spacing: 0; line-height: 1.3; }
-h2 { margin: 10px 0 0; font-size: 30px; line-height: 1.2; font-weight: 800; letter-spacing: -.03em; outline: none; }
-:root[lang="ar"] h2 { letter-spacing: 0; line-height: 1.4; }
-.lede { margin: 6px 0 0; color: var(--ink2); font-size: 15.5px; max-width: 58ch; }
-.win { margin: 8px 0 0; color: var(--ink); font-size: 16px; font-weight: 750; }
-.world .waste { margin-top: 4px; color: var(--ink2); } .world .waste b { font-size: inherit; color: var(--not); }
-.tag { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 800; color: var(--c); text-transform: uppercase; letter-spacing: .08em; }
-.tag::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
-:root[lang="ar"] .tag { letter-spacing: 0; text-transform: none; font-size: 13px; }
-.lbl { margin: 22px 0 8px; font-size: 12px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
-:root[lang="ar"] .lbl { letter-spacing: 0; text-transform: none; font-size: 13px; }
-
-.worlds { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
-.world { display: grid; gap: 2px; text-align: start; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); }
-.world b { font-size: 14px; } .world small { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
-.world:hover { border-color: var(--line2); }
-.world[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
-
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--line2); background: transparent; color: var(--ink); font-weight: 700; font-size: 14px; text-decoration: none; }
-.btn:hover { background: var(--soft); }
-.btn.pri { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.btn.pri:hover { background: var(--accent-hi); }
-.btn.sm { min-height: 34px; padding: 0 12px; font-size: 13px; border-radius: 10px; }
-:root[dir="rtl"] .btn .arr { transform: scaleX(-1); }
-.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 18px; }
-.link { border: 0; background: none; color: var(--muted); font-weight: 650; text-decoration: underline; text-underline-offset: 3px; padding: 6px 4px; }
-.link:hover { color: var(--ink); }
-
-/* spot the better prompt */
-.quiz { display: grid; gap: 8px; }
-.opt { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px; align-items: start; text-align: start; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); font-size: 14px; line-height: 1.6; unicode-bidi: plaintext; transition: border-color .2s, background .2s, transform .15s; }
-.opt:hover:not(:disabled) { border-color: var(--line2); transform: translateY(-1px); }
-.opt:disabled { cursor: default; }
-.opt .ab { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; font-weight: 800; font-size: 12px; background: var(--soft); color: var(--ink2); }
-.opt mark { background: color-mix(in srgb, var(--c) 18%, transparent); color: inherit; border-bottom: 2px solid var(--c); border-radius: 3px; padding: 0 2px; }
-.opt.right { border-color: var(--worth-line); background: var(--worth-bg); }
-.opt.right .ab { background: var(--worth); color: var(--app); }
-.opt.wrong { border-color: var(--not-line); background: var(--not-bg); }
-.opt.wrong .ab { background: var(--not); color: var(--app); }
-.opt.dim { opacity: .6; }
-.fb { margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--soft); font-size: 13.5px; color: var(--ink2); animation: enter .3s both; }
-.fb b { color: var(--ink); }
-
-/* your turn */
-.yours { animation: enter .35s .05s both; }
-textarea { width: 100%; min-height: 76px; resize: vertical; border: 1px solid var(--line2); background: var(--surface); border-radius: 14px; padding: 12px 14px; font-size: 14.5px; line-height: 1.6; unicode-bidi: plaintext; transition: border-color .2s, box-shadow .2s; }
-@media (pointer: coarse) { textarea { font-size: 16px; } }
-textarea:focus { outline: none; border-color: var(--c, var(--accent)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c, var(--accent)) 22%, transparent); }
-textarea::placeholder { color: var(--muted); }
-.hint { margin: 8px 0 0; font-size: 13px; color: var(--muted); min-height: 1.6em; }
-.hint.ok { color: var(--worth); font-weight: 650; }
-
-/* the side: your prompt, growing, and what the AI no longer has to guess */
-.card { border: 1px solid var(--line); background: var(--surface); border-radius: 18px; padding: 16px; box-shadow: var(--shadow); }
-.card + .card { margin-top: 12px; }
-.card h3 { margin: 0 0 10px; font-size: 13px; font-weight: 800; }
-.meter { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
-.meter b { font-size: 26px; font-weight: 800; letter-spacing: -.04em; font-variant-numeric: tabular-nums; min-width: 3ch; }
-.meter b small { font-size: 12px; color: var(--muted); font-weight: 650; letter-spacing: 0; }
-.meter .bar { flex: 1; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; display: flex; gap: 2px; }
-.meter .bar i { flex: 1; background: transparent; transition: background .4s; }
-.meter .bar i.on { background: var(--c); }
-.meter span { font-size: 12px; color: var(--muted); }
-.built { display: grid; gap: 6px; font-size: 13.5px; line-height: 1.55; }
-.built .pc { border-inline-start: 3px solid var(--c); padding-inline: 10px 0; padding-block: 2px; unicode-bidi: plaintext; }
-.built .pc.new { animation: pop .35s cubic-bezier(.2,.9,.3,1.3) both; }
-.built .pc sup { display: block; font: 800 10.5px var(--font); color: var(--c); text-transform: uppercase; letter-spacing: .08em; }
-:root[lang="ar"] .built .pc sup { letter-spacing: 0; text-transform: none; font-size: 11px; }
-.built .ghost { border: 1.5px dashed var(--line2); border-radius: 10px; padding: 6px 10px; color: var(--muted); font-size: 12.5px; }
-@keyframes pop { from { opacity: 0; transform: scale(.96); } }
-.guess { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-.guess li { padding: 5px 10px 5px 6px; padding-inline: 6px 11px; border-radius: 14px; border-end-start-radius: 4px; background: var(--soft); transition: opacity .4s, transform .4s; }
-.guess li.gone { opacity: .45; transform: scale(.94); }
-.guess li { display: inline-flex; gap: 7px; align-items: center; font-size: 13px; color: var(--ink); font-weight: 600; }
-.guess li .q { width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; font-size: 11px; font-weight: 800; background: var(--maybe-bg); color: var(--maybe); border: 1px solid var(--maybe-line); }
-.guess li.gone { color: var(--muted); }
-.guess li.gone span + span { text-decoration: line-through; text-decoration-color: var(--muted); }
-.guess li.gone .q { background: var(--worth-bg); color: var(--worth); border-color: var(--worth-line); }
-.empty-note { font-size: 12.5px; color: var(--muted); margin: 0; }
-
-/* finale */
-.final { border: 1px solid var(--accent-line); background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 12%, var(--surface)), var(--surface) 65%); border-radius: 18px; padding: 16px; font-size: 14.5px; line-height: 1.7; white-space: pre-wrap; unicode-bidi: plaintext; margin-top: 14px; }
-.badge { display: inline-grid; place-items: center; width: 54px; height: 54px; border-radius: 16px; background: var(--worth-bg); border: 1px solid var(--worth-line); color: var(--worth); animation: pop .5s cubic-bezier(.2,.9,.3,1.4) both; }
-.badge svg { width: 28px; height: 28px; }
-.checks { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-.checks li { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 99px; border: 1px solid var(--line); font-size: 12.5px; color: var(--muted); transition: color .2s, border-color .2s; }
-.checks li::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--c); opacity: .3; transition: opacity .2s; }
-.checks li.ok { color: var(--ink); border-color: var(--c); } .checks li.ok::before { opacity: 1; }
-.practice { margin-top: 28px; padding-top: 22px; border-top: 1px solid var(--line); }
-.practice.solo { margin-top: 0; padding-top: 0; border: 0; }
-.cta { margin-top: 22px; border: 1px solid var(--line); background: var(--surface); border-radius: 14px; padding: 14px 16px; font-size: 13.5px; color: var(--ink2); }
-.cta b { color: var(--ink); display: block; }
-.foot { margin: 28px 0 0; color: var(--muted); font-size: 12px; text-align: center; }
-.foot a { color: var(--ink2); }
-.toast { position: fixed; inset-inline: 0; bottom: 18px; margin: auto; width: max-content; max-width: calc(100% - 32px); padding: 8px 14px; border-radius: 10px; background: var(--ink); color: var(--app); font-weight: 650; font-size: 13px; opacity: 0; transform: translateY(8px); transition: .2s; pointer-events: none; z-index: 9; }
-.toast.on { opacity: 1; transform: none; }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
-/* the switch between the two labs, in the header */
-.labs { display: inline-flex; gap: 2px; padding: 3px; border-radius: 13px; background: var(--surface); border: 1px solid var(--line); }
-.labs a { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: 10px; color: var(--muted); font-size: 13px; font-weight: 700; text-decoration: none; }
-.labs a:hover { color: var(--ink); background: var(--soft); }
-.labs a[aria-current] { background: var(--accent-soft); color: var(--accent-ink); }
-@media (max-width: 520px) { .labs a { height: 36px; padding: 0 10px; } .logo img { height: 22px; } }
-/* a typed message keeps its line breaks */
-.tx { white-space: pre-line; }
-.prev { display: inline-block; padding: 1px 9px; border: 1px dashed var(--line2); border-radius: 8px; color: var(--muted); font-size: 12.5px; font-weight: 650; }
-/* phones: one step fits one screen, Next included (titles a size down, tighter gaps, the faded choice you didn't pick hidden) */
-@media (max-width: 520px) { #stage h2 { font-size: 24px; } #stage .lbl { margin-top: 14px; } .quiz.pq .opt.dim { display: none; }
-  #stage textarea#mine { min-height: 64px; } #stage .row { margin-top: 12px; } }
-/* token lab: the count under each option, shown once you pick */
-.tk { display: inline-block; margin-top: 8px; padding: 2px 9px; border-radius: 99px; background: var(--soft); color: var(--ink2); font: 600 12px/1.6 var(--mono); }
-.opt.right .tk { background: var(--worth); color: var(--app); } .opt.wrong .tk { background: var(--not); color: var(--app); }
-.saved { color: var(--worth); font-weight: 800; white-space: nowrap; }
-.big { font-size: 34px; font-weight: 800; letter-spacing: -.04em; color: var(--worth); line-height: 1; }
-.big small { display: block; margin-top: 4px; font-size: 12px; font-weight: 650; letter-spacing: 0; color: var(--muted); }
-.tl { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 7px; font-size: 13px; }
-.tl li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; border-inline-start: 3px solid var(--c); padding-inline-start: 9px; }
-.tl li > span:last-child { font: 600 11.5px/1.7 var(--mono); color: var(--muted); }
-.tl li.ghost { border-color: var(--line); color: var(--muted); }
-.tl i { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; display: block; }
-.tl i::after { content: ""; display: block; height: 100%; width: var(--w); background: var(--c); }
-.habits { margin: 14px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; }
-.habits li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; align-items: start; font-size: 14.5px; font-weight: 650; }
-.habits li::before { content: "✓"; width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; background: var(--c); color: var(--app); font-size: 12px; font-weight: 800; }
-.count { margin: 10px 0 0; font: 700 22px/1.2 var(--mono); letter-spacing: -.02em; }
-.tips { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
-.tips li { padding: 8px 12px; border-radius: 12px; background: var(--maybe-bg); border: 1px solid var(--maybe-line); font-size: 13.5px; color: var(--ink); }
-.tips li.ok { background: var(--worth-bg); border-color: var(--worth-line); }
+%%LABCSS%%
 </style></head><body>
 <div class="pg">
   <header class="top">
     <a class="logo" href="/" aria-label="Nextfit"><img class="wm-dark" src="/brand/logo-dark.png" alt="Nextfit"><img class="wm-light" src="/brand/logo-light.png" alt=""></a>
-    <nav class="labs" id="labs" aria-label="Labs"><a href="/prompts" data-lab="prompts" data-t="lab_p"></a><a href="/tokens" data-lab="tokens" data-t="lab_t"></a></nav>
+    <nav class="labs" id="labs" aria-label="Labs"><a href="/prompts" data-lab="prompts" data-t="lab_p"></a><a href="/tokens" data-lab="tokens" data-t="lab_t"></a><a href="/stack" data-lab="stack" data-t="lab_s"></a></nav>
     <div class="tools">
       <button class="ibtn" id="lang" type="button" aria-label="العربية / English">ع</button>
       <button class="ibtn" id="theme" type="button" aria-label="Light or dark"><span class="i-moon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg></span><span class="i-sun"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg></span></button>
@@ -3975,631 +3812,6 @@ textarea::placeholder { color: var(--muted); }
 """
 
 # shared by both labs: helpers, the words both pages use, and the language and theme buttons
-LAB_COMMON_JS = r"""
-  var root = document.documentElement, $ = function (id) { return document.getElementById(id); };
-  var PARTS = ["goal", "context", "example", "research", "ask"];  // the five colours, by position
-  var C = {
-    en: { lab_p: "Prompts", lab_t: "Tokens", home: "Nextfit", skills: "Top 10 skills for Claude", source: "Source code (MIT)",
-          copied: "Copied", none: "Write something first", back: "Back", next: "Next", score: "{n} right", t_prompts: "Prompt lab", t_tokens: "Token lab" },
-    ar: { lab_p: "الطلبات", lab_t: "التوكنز", home: "Nextfit", skills: "أفضل 10 مهارات لـ Claude", source: "الكود المصدري (MIT)",
-          copied: "تم النسخ", none: "اكتب شيئًا أولًا", back: "رجوع", next: "التالي", score: "{n} صح", t_prompts: "مختبر الطلبات", t_tokens: "مختبر التوكنز" }
-  };
-  function L() { return root.lang === "ar" ? "ar" : "en"; }
-  function t(k, v) {
-    var s = T[L()][k]; if (s == null) s = C[L()][k]; if (s == null) s = T.en[k] != null ? T.en[k] : (C.en[k] || "");
-    if (v) for (var x in v) s = s.split("{" + x + "}").join(v[x]);
-    return s;
-  }
-  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
-  function toast(m) { var e = $("toast"); e.textContent = m; e.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(function () { e.classList.remove("on"); }, 1400); }
-  function say(m) { $("live").textContent = m; }
-  function cssc(i) { return 'style="--c:var(--p-' + PARTS[i] + ')"'; }
-  function copy(s) { if (!s.trim()) return toast(t("none")); (navigator.clipboard ? navigator.clipboard.writeText(s) : Promise.reject()).then(function () { toast(t("copied")); }, function () { toast(t("copied")); }); }
-  var ARR = ' <span class="arr" aria-hidden="true">→</span>';
-  function burst(el) {
-    if (!el || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    for (var i = 0; i < 18; i++) {
-      var d = document.createElement("i"), a = Math.random() * Math.PI * 2, r = 40 + Math.random() * 70;
-      d.className = "boom";
-      d.style.cssText = "--c:var(--p-" + PARTS[i % 5] + ");--x0:" + (20 + Math.random() * 60) + "%;--y0:50%;--dx:" + Math.cos(a) * r + "px;--dy:" + Math.sin(a) * r + "px;--r:" + (Math.random() * 360) + "deg";
-      el.appendChild(d);
-    }
-    setTimeout(function () { [].forEach.call(el.querySelectorAll(".boom"), function (x) { x.remove(); }); }, 900);
-  }
-  function chrome(lab) {
-    document.title = t(lab) + " · Nextfit";
-    [].forEach.call(document.querySelectorAll("[data-t]"), function (e) { e.textContent = t(e.dataset.t); });
-    $("lang").textContent = L() === "ar" ? "EN" : "ع";
-    $("labs").setAttribute("aria-label", t("t_prompts") + " / " + t("t_tokens"));
-  }
-  function boot(paint) {
-    $("lang").onclick = function () { var l = L() === "ar" ? "en" : "ar"; root.lang = l; root.dir = l === "ar" ? "rtl" : "ltr"; try { localStorage.setItem("nextfit-lang", l); } catch (e) {} paint(); };
-    $("theme").onclick = function () { var m = root.getAttribute("data-theme") === "light" ? "dark" : "light"; root.setAttribute("data-theme", m); try { localStorage.setItem("nextfit-mode", m); } catch (e) {} };
-    paint();
-  }
-"""
-
-PROMPT_LAB_JS = r"""
-  var T = {
-    en: {
-      kick: "2 min · free", h1: "Make AI <em>understand you the first time</em>", win: "Better answers. Less back and forth.",
-      lede: "Most bad answers start with a one-line ask. Fix yours in about two minutes.",
-      pick: "What are you working on?", start: "Start", skip: "Just let me write", resume: "Pick up where I left off",
-      w_founder: "Founder", w_founder_d: "Launching our new app", w_dev: "Developer", w_dev_d: "A bug that won't go away",
-      w_vibe: "Vibecoder", w_vibe_d: "My first website", w_student: "Student", w_student_d: "Studying for a final",
-      step: "{n}/5", spot: "Which one would you send?", right: "Right.", wrong: "The other one gets the better answer.",
-      yours: "Now write yours", use: "Use the example", finish: "See my prompt",
-      ok: "{part} ✓", keys: "Ctrl + Enter for the next step",
-      goal: "Result", context: "Context", example: "Example", research: "Research", ask: "Ask me",
-      goal_t: "Say the result you want, not the steps", goal_l: "Describe what done looks like: what it's for, how long, what shape. Let the AI work out how to get there.",
-      context_t: "Say who you are and who it's for", context_l: "It knows nothing about you or your readers unless you tell it.",
-      example_t: "Show it one real example you like", example_l: "A real sample tells it more than \"catchy\" or \"professional\" ever will.",
-      research_t: "For bigger jobs, let it look first", research_l: "Ask it to check how good ones are usually done first. Best for big jobs, in a chat that can search the web.",
-      so_far: "your prompt so far", ask_t: "Let it ask you", ask_l: "End by inviting questions. It'll catch what you forgot to say instead of guessing.",
-      goal_y: "It knows what a good result looks like.", context_y: "Now it can write for your actual readers.", example_y: "It can match your style instead of guessing it.",
-      research_y: "It'll build on what already works, not on a guess.", ask_y: "Anything you left out comes back as a question, not a guess.",
-      goal_g: "What should the result do?", context_g: "Who's this for?", example_g: "What does good look like to you?", research_g: "How is this usually done well?", ask_g: "What did you forget to mention?",
-      goal_h: "Try \"I want … that …\"", context_h: "Try \"I run…\" or \"it's for…\"", example_h: "Try \"something like: …\"",
-      research_h: "Try \"first check how good … are usually done\"", ask_h: "Try \"ask me up to 3 questions first\"",
-      built: "Your prompt", clarity: "parts in", guessing: "What the AI would have to guess", guessed: "Nothing left to guess.",
-      ghost: "+ {part}", empty: "Your answers show up here.",
-      done_h: "Here's your prompt", done_p: "You picked the better ask {n} times out of 5. Send it, then try the one-liner and compare.",
-      claude: "Open in Claude", gpt: "Open in ChatGPT", copy: "Copy", again: "Try another", edit: "Edit",
-      prac_h: "Try your own", prac_p: "Type a real request. The five parts light up as you cover them.", ph: "can you write a thank-you note to a customer who…",
-      private: "What you type stays in your browser.",
-      cta_h: "Every project on Nextfit comes with a ready prompt.", cta_p: "Open a review and tap \"Ask an AI\".",
-      to_tokens: "Next: spend fewer tokens", live_step: "Step {n}: {part}", live_done: "Your prompt is complete."
-    },
-    ar: {
-      kick: "دقيقتان · مجانًا", h1: "اسأل الذكاء الاصطناعي <em>يفهمك من أول مرة</em>",
-      win: "إجابات أفضل، وأخذ وعطا أقل.",
-      lede: "أغلب الإجابات الضعيفة تبدأ بطلب من سطر واحد. صلّح طلبك في دقيقتين تقريبًا.",
-      pick: "على إيش تشتغل؟", start: "ابدأ", skip: "خلّني أكتب على طول", resume: "أكمل من حيث وقفت",
-      w_founder: "رائد أعمال", w_founder_d: "إطلاق تطبيقنا الجديد", w_dev: "مطوّر", w_dev_d: "خطأ ما يبي ينحل",
-      w_vibe: "مبرمج بالذكاء", w_vibe_d: "أول موقع لي", w_student: "طالب", w_student_d: "مذاكرة للاختبار النهائي",
-      step: "{n}/5", spot: "أيهم بترسل؟", right: "صح.", wrong: "الثاني يجيب إجابة أفضل.",
-      yours: "الحين اكتب طلبك", use: "استخدم المثال", finish: "شوف طلبي",
-      ok: "{part} ✓", keys: "Ctrl + Enter للخطوة التالية",
-      goal: "النتيجة", context: "السياق", example: "المثال", research: "البحث", ask: "اسألني",
-      goal_t: "قل النتيجة اللي تبيها، مو الخطوات", goal_l: "وصّف شكل الشي لما يخلص: لأي غرض، كم طوله، وبأي شكل. وخله هو يعرف كيف يوصل لها.",
-      context_t: "قل مين أنت ولمين الكلام", context_l: "ما يعرف عنك ولا عن جمهورك شي إلا إذا قلت له.",
-      example_t: "وره مثال حقيقي يعجبك", example_l: "مثال حقيقي يوصل له أكثر من كلمة «جذاب» أو «احترافي».",
-      research_t: "للمهام الكبيرة، خله يدوّر أول", research_l: "اطلب منه يشوف كيف تنسوّى الأشياء الزينة عادةً قبل ما يبدأ. يفيد للمهام الكبيرة لما يكون البحث في الويب شغال.",
-      so_far: "طلبك لين الحين", ask_t: "خله يسألك", ask_l: "اختم بدعوة إنه يسألك. بيلقط اللي نسيت تقوله بدل ما يخمّن.",
-      goal_y: "الحين يعرف وش شكل النتيجة الزينة.", context_y: "الحين يقدر يكتب لجمهورك الحقيقي.", example_y: "بيمشي على أسلوبك بدل ما يخمّنه.",
-      research_y: "بيبني على اللي ينجح فعلًا، مو على تخمين.", ask_y: "أي شي ناقص بيرجع لك سؤال، مو تخمين.",
-      goal_g: "وش لازم تسوي النتيجة؟", context_g: "لمين هذا؟", example_g: "وش الزين عندك؟", research_g: "كيف ينسوّى هذا عادةً بشكل زين؟", ask_g: "وش نسيت تقوله؟",
-      goal_h: "جرّب «ابغى … يخلي …»", context_h: "جرّب «عندي…» أو «لـ…»", example_h: "جرّب «مثل: …»",
-      research_h: "جرّب «دوّر أول كيف تنسوّى …»", ask_h: "جرّب «اسألني 3 أسئلة قبل ما تبدأ»",
-      built: "طلبك", clarity: "أجزاء", guessing: "اللي بيضطر يخمّنه", guessed: "ما بقى شي يخمّنه.",
-      ghost: "+ {part}", empty: "إجاباتك تطلع هنا.",
-      done_h: "هذا طلبك", done_p: "اخترت الطلب الأفضل {n} من 5. أرسله، وبعدين جرّب الطلب القصير وقارن.",
-      claude: "افتح في Claude", gpt: "افتح في ChatGPT", copy: "نسخ", again: "جرّب غيره", edit: "تعديل",
-      prac_h: "جرّب طلبك", prac_p: "اكتب طلبًا حقيقيًا، والأجزاء الخمسة تضيء كل ما غطّيت واحد.", ph: "ممكن تكتب رسالة شكر لعميل…",
-      private: "اللي تكتبه يبقى في متصفحك.",
-      cta_h: "كل مشروع في Nextfit معه طلب جاهز.", cta_p: "افتح مراجعة واضغط «اسأل الذكاء الاصطناعي».",
-      to_tokens: "التالي: وفّر في التوكنز", live_step: "الخطوة {n}: {part}", live_done: "طلبك مكتمل."
-    }
-  };
-  // each world: the one-liner people usually send, then one line for each part, typed the way people type
-  var EX = {
-    en: {
-      founder: { weak: "write me a marketing email", p: [
-        "I want a launch email for our invoicing app that gets shop owners to book a 10 minute demo. short, with one button",
-        "we're a 5 person startup in riyadh. it's going to small shop owners who still do their invoices on paper",
-        "something with this vibe: \"your invoices, done before your coffee gets cold\"",
-        "before you write, look at what launch emails for small business apps usually do well",
-        "if anything's unclear, ask me up to 3 questions before you start"] },
-      dev: { weak: "fix my code", p: [
-        "I need this python function to return the right total, even when the list is empty. just the fixed code and one line per change",
-        "I'm on python 3.12, it adds up rows from our billing export. code is below",
-        "for example an empty list should give back {\"total\": 0}",
-        "first check how this kind of bug is usually handled in python before you change anything",
-        "if you need to see more of the code, ask me first"] },
-      vibe: { weak: "make me a website", p: [
-        "I want a one page website for my coffee cart that gets people to order ahead. one html file that works on phones",
-        "I sell from a cart in jeddah, mostly to uni students. I've never written code before",
-        "menu items written like \"Spanish latte - 14 SAR\"",
-        "look up what good small cafe websites usually include before you start",
-        "ask me anything you need to know first, like my opening hours"] },
-      student: { weak: "help me study", p: [
-        "I want a 5 day study plan that gets me ready for my biology final, as a table with 10 practice questions at the end",
-        "I'm a first year student at king saud uni. the exam covers 6 chapters and I'm weakest on genetics",
-        "questions like \"what's the difference between a gene and an allele?\"",
-        "first check how good study plans for science exams are usually built",
-        "ask me a few questions about my schedule before you make it"] }
-    },
-    ar: {
-      founder: { weak: "اكتب لي إيميل تسويقي", p: [
-        "ابغى إيميل إطلاق لتطبيق الفواتير حقنا يخلي أصحاب المحلات يحجزون عرض 10 دقايق. قصير وفيه زر واحد",
-        "احنا شركة ناشئة 5 أشخاص في الرياض، والإيميل رايح لأصحاب محلات صغيرة لسا يكتبون فواتيرهم على ورق",
-        "شي بهالروح: «فواتيرك جاهزة قبل ما تبرد قهوتك»",
-        "قبل ما تكتب، شوف وش تسوي إيميلات الإطلاق الناجحة لتطبيقات المشاريع الصغيرة",
-        "إذا فيه شي مو واضح، اسألني لين 3 أسئلة قبل ما تبدأ"] },
-      dev: { weak: "صلّح الكود", p: [
-        "أبي الدالة هذي ترجع المجموع الصح حتى لو القائمة فاضية. عطني الكود المصلّح وسطر لكل تغيير",
-        "أنا على Python 3.12، والدالة تجمع صفوف ملف الفوترة حقنا. الكود تحت",
-        "مثلًا القائمة الفاضية لازم ترجع {\"total\": 0}",
-        "أول شي شوف كيف ينحل هالنوع من الأخطاء عادةً في بايثون قبل ما تغيّر شي",
-        "إذا تحتاج تشوف باقي الكود، اسألني أول"] },
-      vibe: { weak: "سوّ لي موقع", p: [
-        "ابغى موقع صفحة وحدة لعربة القهوة حقتي يخلي الناس يطلبون قبل ما يوصلون. ملف HTML واحد يشتغل على الجوال",
-        "أبيع من عربة في جدة، أغلب زبايني طلاب جامعة. وعمري ما كتبت كود",
-        "المنيو مكتوب مثل: «سبانش لاتيه - 14 ريال»",
-        "دوّر أول وش تحط مواقع المقاهي الصغيرة الناجحة",
-        "اسألني أي شي تحتاجه قبل، مثل أوقات الدوام"] },
-      student: { weak: "ساعدني أذاكر", p: [
-        "ابغى خطة مذاكرة 5 أيام تجهزني لاختبار الأحياء النهائي، في جدول ومعها 10 أسئلة تدريب",
-        "أنا طالب سنة أولى في جامعة الملك سعود، الاختبار 6 فصول وأضعف شي عندي الوراثة",
-        "أسئلة مثل: «وش الفرق بين الجين والأليل؟»",
-        "أول شي شوف كيف تنبني خطط المذاكرة الزينة لاختبارات العلوم",
-        "اسألني كم سؤال عن جدولي قبل ما تسويها"] }
-    }
-  };
-  // what each part looks like in a prompt: a light check in the browser, in English and Arabic
-  var CHECK = {
-    goal: /(^|[\s:،,.])(write|draft|create|make|build|plan|summari[sz]e|explain|compare|list|review|fix|find|translate|suggest|design|analy[sz]e|rewrite|improve|give me|help me|i want|i need|can you|could you|اكتب|صغ|أنشئ|انشئ|سوّ|سو|ابنِ|ابن|خطّط|خطط|لخّص|لخص|اشرح|قارن|راجع|صحّح|صحح|صلّح|صلح|اعرف|ترجم|اقترح|صمّم|صمم|حلّل|حلل|أعد|حسّن|حسن|ساعدني|أبغى|ابغى|أبي|ابي|أريد|اريد|أحتاج|احتاج|ممكن|تقدر)(?=[\s:،,.]|$)/i,
-    context: /(\b(i am|i'm|i run|i work|i sell|we are|we're|our|my|for (a|an|my|our|new|small)|audience|readers|customers|users|students|because|currently|background|context)\b|أنا|انا|نحن|احنا|إحنا|عندي|لدي|أبيع|ابيع|شركتي|مشروعي|متجري|عملائي|زبائني|زبايني|جمهور|القرّاء|القراء|لأن|لان|حاليًا|حاليا|السياق)/i,
-    example: /(\b(for example|e\.g\.|example|like this|such as|sample|like:)\b|```|[“"«].{3,}[”"»]|مثال|مثلًا|مثلا|مثل:|على سبيل المثال|نموذج)/i,
-    research: /(\b(research|look up|look at|look into|check how|find out how|best practices?|what works|usually|search (the web|online))\b|ابحث|دوّر|دور على|شوف كيف|شوف وش|أفضل الممارسات|عادةً|عادة)/i,
-    ask: /(\b(ask me|any questions|questions? (first|before)|check with me|clarify)\b|اسألني|اسالني|أسئلة قبل)/i
-  };
-  // S.s: 0 the start, 1-5 one part each, 6 the finished prompt and free practice; S.a: what the person wrote for each part
-  var KEY = "nextfit-lab", S = { w: "founder", s: 0, a: {} }, seen = {}, shown = {};
-  try { var saved = JSON.parse(localStorage.getItem(KEY) || "null"); if (saved && EX.en[saved.w] && saved.a) S = saved; } catch (e) {}
-  if (/[?&]practice\b/.test(location.search)) S.s = 6;
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
-  function pc(p) { return cssc(PARTS.indexOf(p)); }
-  function ex() { return EX[L()][S.w]; }
-  function filled(p) { return (S.a[p] || "").trim(); }
-  function prompt() { return PARTS.map(filled).filter(Boolean).join("\n"); }
-  function n() { return PARTS.filter(filled).length; }
-  function good(k) { return k % 2 ? "b" : "a"; }
-  function right() { var r = 0; for (var k = 1; k <= 5; k++) if (seen[k] === good(k)) r++; return r; }
-  function open(url, s) { if (!s.trim()) return toast(t("none")); window.open(url + encodeURIComponent(s), "_blank", "noopener"); }
-
-  function steps() {
-    var el = $("steps"); el.hidden = S.s === 0;
-    el.innerHTML = PARTS.map(function (p, i) {
-      var k = i + 1, cls = S.s === k ? "now" : (filled(p) || S.s > k ? "done" : "");
-      return "<li><button type=\"button\" " + pc(p) + ' class="' + cls + '" data-go="' + k + '"' + (cls ? "" : " disabled") + (S.s === k ? ' aria-current="step"' : "") +
-        "><i></i><span>" + esc(t(p)) + (filled(p) ? '<b class="ck" aria-hidden="true">✓</b>' : "") + "</span></button></li>";
-    }).join("");
-  }
-  function side() {
-    var el = $("side"); el.hidden = S.s === 0;
-    if (el.hidden) return;
-    var k = n();
-    el.innerHTML = '<div class="card"><h3>' + esc(t("built")) + "</h3>" +
-      '<div class="meter"><b>' + k + '<small>/5</small></b><div class="bar" aria-hidden="true">' + PARTS.map(function (p) { return "<i " + pc(p) + ' class="' + (filled(p) ? "on" : "") + '"></i>'; }).join("") + "</div><span>" + esc(t("clarity")) + "</span></div>" +
-      '<div class="built">' + (k ? PARTS.map(function (p) {
-        if (!filled(p)) return '<div class="ghost">' + esc(t("ghost", { part: t(p) })) + "</div>";
-        var fresh = !shown[p]; shown[p] = 1;  // a part pops in once, not on every keystroke
-        return '<div class="pc' + (fresh ? " new" : "") + '" ' + pc(p) + "><sup>" + esc(t(p)) + "</sup>" + esc(filled(p)) + "</div>";
-      }).join("") : '<p class="empty-note">' + esc(t("empty")) + "</p>") + "</div></div>" +
-      '<div class="card"><h3>' + esc(t("guessing")) + '</h3><ul class="guess">' + PARTS.map(function (p) {
-        return '<li class="' + (filled(p) ? "gone" : "") + '"><span class="q" aria-hidden="true">' + (filled(p) ? "✓" : "?") + "</span><span>" + esc(t(p + "_g")) + "</span></li>";
-      }).join("") + "</ul>" + (k === 5 ? '<p class="empty-note" style="margin-top:10px">' + esc(t("guessed")) + "</p>" : "") + "</div>";
-    PARTS.forEach(function (p) { if (!filled(p)) delete shown[p]; });
-  }
-
-  function intro() {
-    var mid = n() && n() < 5, first = PARTS.findIndex(function (p) { return !filled(p); }) + 1;
-    return '<div class="enter"><span class="kick">' + esc(t("kick")) + "</span><h1>" + t("h1") + '</h1><p class="win">' + esc(t("win")) + '</p><p class="lede">' + esc(t("lede")) + "</p>" +
-      '<p class="lbl">' + esc(t("pick")) + '</p><div class="worlds" role="group" aria-label="' + esc(t("pick")) + '">' + ["founder", "dev", "vibe", "student"].map(function (w) {
-        return '<button type="button" class="world" data-w="' + w + '" aria-pressed="' + (S.w === w) + '"><b>' + esc(t("w_" + w)) + "</b><small>" + esc(t("w_" + w + "_d")) + "</small></button>";
-      }).join("") + "</div>" +
-      '<div class="row"><button type="button" class="btn pri" data-go="' + (mid ? first : 1) + '">' + esc(mid ? t("resume") : t("start")) + ARR + "</button>" +
-      '<button type="button" class="link" data-go="6">' + esc(t("skip")) + "</button></div></div>";
-  }
-  function part(k) {
-    var p = PARTS[k - 1], e = ex(), q = seen[k];
-    // which would you send: the one-liner (or what came before) against the same plus this part (marked), the better one not always second
-    // after step 1 the lines already written collapse to one chip (the full prompt is in the side card), so the quiz stays one screen tall
-    var plain = k === 1 ? esc(e.weak) : '<span class="prev">' + esc(t("so_far")) + "</span>",
-        plus = k === 1 ? "<mark>" + esc(e.p[0]) + "</mark>" : plain + "\n<mark>" + esc(e.p[k - 1]) + "</mark>",
-        gd = good(k), opts = { a: gd === "a" ? plus : plain, b: gd === "b" ? plus : plain };
-    return '<div class="enter" ' + pc(p) + '><span class="tag">' + esc(t("step", { n: k })) + " · " + esc(t(p)) + "</span>" +
-      (right() ? '<span class="score" id="score">' + esc(t("score", { n: right() })) + "</span>" : "") +
-      '<h2 id="st-h" tabindex="-1">' + esc(t(p + "_t")) + '</h2><p class="lede">' + esc(t(p + "_l")) + "</p>" +
-      '<p class="lbl">' + esc(t("spot")) + '</p><div class="quiz pq">' + ["a", "b"].map(function (o) {
-        var cls = q ? (o === gd ? "right" : (q === o ? "wrong" : "dim")) : "";
-        return '<button type="button" class="opt ' + cls + '" data-o="' + o + '" data-good="' + gd + '"' + (q ? " disabled" : "") + '><span class="ab">' + o.toUpperCase() + '</span><span class="tx">' + opts[o] + "</span></button>";
-      }).join("") + "</div>" +
-      (q ? '<p class="fb">' + (q === "skip" ? "" : "<b>" + esc(q === gd ? t("right") : t("wrong")) + "</b> ") + esc(t(p + "_y")) + "</p>" +
-        '<div class="yours"><p class="lbl">' + esc(t("yours")) + '</p><textarea id="mine" ' + pc(p) + ' placeholder="' + esc(e.p[k - 1]) + '">' + esc(S.a[p] || "") + "</textarea>" +
-        '<p class="hint" id="hint" aria-live="polite"></p>' +
-        '<div class="row">' + (k > 1 ? '<button type="button" class="btn sm" data-go="' + (k - 1) + '">' + esc(t("back")) + "</button>" : "") +
-        '<button type="button" class="btn sm" id="use">' + esc(t("use")) + '</button><button type="button" class="btn pri" id="next" data-go="' + (k + 1) + '">' + esc(k === 5 ? t("finish") : t("next")) + ARR + "</button></div></div>" : "") +
-      "</div>";
-  }
-  function done() {
-    var all = prompt(), k = n();
-    return '<div class="enter">' + (k === 5 ? '<span class="badge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>' : "") +
-      (k ? '<h2 tabindex="-1" id="st-h">' + esc(t("done_h")) + '</h2><p class="lede">' + esc(t("done_p", { n: right() })) + '</p><div class="final">' + esc(all) + "</div>" +
-        '<div class="row"><button type="button" class="btn pri" data-open="claude">' + esc(t("claude")) + '</button><button type="button" class="btn" data-open="gpt">' + esc(t("gpt")) + '</button><button type="button" class="btn" data-copy="built">' + esc(t("copy")) + "</button></div>" +
-        '<div class="row" style="margin-top:6px"><button type="button" class="link" data-go="1">' + esc(t("edit")) + '</button><button type="button" class="link" data-again>' + esc(t("again")) + '</button><a class="link" href="/tokens">' + esc(t("to_tokens")) + "</a></div>" : "") +
-      '<section class="practice' + (k ? "" : " solo") + '"><h2 id="' + (k ? "pr-h" : "st-h") + '" tabindex="-1">' + esc(t("prac_h")) + '</h2><p class="lede">' + esc(t("prac_p")) + "</p>" +
-      '<textarea id="free" style="min-height:140px;margin-top:12px" placeholder="' + esc(t("ph")) + '"></textarea><ul class="checks" id="fchecks"></ul>' +
-      '<div class="row"><button type="button" class="btn pri sm" data-open="claude" data-src="free">' + esc(t("claude")) + '</button><button type="button" class="btn sm" data-open="gpt" data-src="free">' + esc(t("gpt")) + '</button><button type="button" class="btn sm" data-copy="free">' + esc(t("copy")) + "</button></div>" +
-      '<p class="empty-note" style="margin-top:10px">' + esc(t("private")) + "</p></section>" +
-      '<div class="cta"><b>' + esc(t("cta_h")) + "</b>" + esc(t("cta_p")) + "</div>" + (k ? "" : '<div class="row"><button type="button" class="link" data-go="0">' + esc(t("back")) + "</button></div>") + "</div>";
-  }
-  function hint() {
-    var p = PARTS[S.s - 1], v = $("mine").value, h = $("hint");
-    S.a[p] = v; save(); side(); steps();
-    var ok = v.trim() && CHECK[p].test(v);
-    h.className = "hint" + (ok ? " ok" : ""); h.textContent = !v.trim() ? (matchMedia("(pointer: coarse)").matches ? t(p + "_h") : t("keys")) : ok ? "✓ " + t("ok", { part: t(p) }) : t(p + "_h");
-  }
-  function fcheck() {
-    var v = $("free").value;
-    $("fchecks").innerHTML = PARTS.map(function (p) { var ok = v.trim() && CHECK[p].test(v); return "<li " + pc(p) + ' class="' + (ok ? "ok" : "") + '">' + esc(t(p)) + '<span class="sr">' + (ok ? " ✓" : " ✗") + "</span></li>"; }).join("");
-  }
-  function go(k, focus) {
-    S.s = k; save();
-    $("stage").innerHTML = k === 0 ? intro() : k === 6 ? done() : part(k);
-    if (k === go.last && $("stage").firstElementChild) $("stage").firstElementChild.classList.remove("enter");  // same step redrawn: only its new pieces animate
-    go.last = k;
-    steps(); side();
-    if ($("mine")) { $("mine").oninput = hint; hint(); }
-    if ($("free")) { $("free").oninput = fcheck; fcheck(); }
-    if (focus) { var h = $("st-h") || $("stage"); h.focus({ preventScroll: true }); window.scrollTo({ top: 0, behavior: "smooth" }); }
-    if (k === 6 && n() === 5 && focus) setTimeout(function () { burst(document.querySelector(".badge")); }, 150);
-    say(k >= 1 && k <= 5 ? t("live_step", { n: k, part: t(PARTS[k - 1]) }) : k === 6 && n() === 5 ? t("live_done") : "");
-  }
-  document.addEventListener("click", function (e) {
-    var b = e.target.closest("button"); if (!b) return;
-    if (b.dataset.w) { if (b.dataset.w !== S.w) { S.w = b.dataset.w; S.a = {}; seen = {}; shown = {}; } go(0); return; }
-    if (b.dataset.o) {
-      seen[S.s] = b.dataset.o; go(S.s);
-      var picked = document.querySelector('.opt[data-o="' + b.dataset.o + '"]');
-      if (b.dataset.o === b.dataset.good) { burst(picked); var sc = $("score"); if (sc) sc.classList.add("bump"); } else if (picked) picked.classList.add("now");
-      say((b.dataset.o === b.dataset.good ? t("right") : t("wrong")) + " " + t(PARTS[S.s - 1] + "_y"));
-      setTimeout(function () { var m = $("mine"); if (m) { m.focus({ preventScroll: true }); m.scrollIntoView({ behavior: "smooth", block: "center" }); } }, 60);
-      return;
-    }
-    if (b.id === "use") { $("mine").value = ex().p[S.s - 1]; hint(); $("mine").focus(); return; }
-    if (b.dataset.go != null) { var k = +b.dataset.go; if (k >= 1 && k <= 5 && !seen[k] && filled(PARTS[k - 1])) seen[k] = "skip"; go(k, true); return; }
-    if (b.dataset.open) { var src = b.dataset.src === "free" ? $("free").value : prompt(); open(b.dataset.open === "claude" ? "https://claude.ai/new?q=" : "https://chatgpt.com/?q=", src); return; }
-    if (b.dataset.copy) { copy(b.dataset.copy === "free" ? $("free").value : prompt()); return; }
-    if (b.hasAttribute("data-again")) { S.a = {}; seen = {}; shown = {}; go(0, true); return; }
-  });
-  document.addEventListener("keydown", function (e) {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && e.target.id === "mine") { e.preventDefault(); $("next").click(); }
-  });
-  PARTS.forEach(function (p, i) { if (filled(p)) { seen[i + 1] = "skip"; shown[p] = 1; } });  // parts already written skip their quiz
-  boot(function () {
-    chrome("t_prompts");
-    $("side").setAttribute("aria-label", t("built"));
-    var keep = $("free") && $("free").value;
-    go(S.s);
-    if (keep) { $("free").value = keep; fcheck(); }
-  });
-"""
-
-TOKEN_LAB_JS = r"""
-  var T = {
-    en: {
-      kick: "2 min · free", h1: "Same results. <em>Fewer tokens.</em>", win: "Chat limits that last longer. API bills that shrink.",
-      lede: "Five habits, about two minutes. Pick the one closest to how you use AI.",
-      pick: "How do you use AI?", skip: "Just check a prompt",
-      w_chat: "I chat with it", w_chat_d: "ChatGPT, Claude or Gemini apps",
-      w_code: "I code with an agent", w_code_d: "Claude Code, Cursor, Copilot",
-      w_api: "I pay for an API", w_api_d: "My app calls a model", waste: "Wasted on:",
-      w_chat_x: "whole files pasted in, one endless chat, screenshots",
-      w_code_x: "the agent opening every file, old sessions, long rule files",
-      w_api_x: "too many chunks, long answers, the top model on easy jobs",
-      step: "{n}/5", spot: "Which one uses fewer tokens?", right: "Right.", wrong: "It's the other one.",
-      saved: "{p}% fewer tokens", tk: "~{n} tokens", tk_b: "billed as ~{n} tokens", finish: "See my habits",
-      side_h: "Tokens per ask", side_avg: "fewer tokens on average", side_empty: "Your picks show up here.",
-      done_h: "Your five habits", done_p: "On these asks the lean version used about {p}% fewer tokens. You spotted it {n} times out of 5.",
-      done_chat: "On a ChatGPT, Claude or Gemini plan, that means hitting your usage limit later.",
-      done_code: "On a Claude Code or Cursor plan your limits last longer; on API pricing it's the same cut on the bill.",
-      done_api: "On API pricing, that's roughly the same cut on your bill.",
-      extra: "For any of these: small jobs like a quick rewrite or a yes/no label rarely need the biggest model, and the smaller ones cost a fraction per token.",
-      copy_list: "Copy the list", to_prompts: "Next: write clearer prompts", again: "Try another",
-      chk_h: "Check a prompt", chk_p: "Paste something you're about to send. You'll get a rough token count and what you could trim.",
-      ph: "paste a prompt here…", chk_n: "~{n} tokens", private: "What you paste stays in your browser.",
-      chk_rough: "Rough count. Each model counts a little differently, and Arabic usually takes more tokens per word than English.",
-      tip_long: "That's long. If your question is about one part, paste just that part.",
-      tip_lines: "Lots of lines. If it's a log or a file, keep the bit around the error.",
-      tip_out: "You're asking for a long answer. Output costs more than input, so ask for the length you need.",
-      tip_len: "Say how long you want it back: \"3 bullets\" or \"under 100 words\".",
-      tip_dup: "Some lines are repeated. Cut the copies.",
-      tip_img: "If it's a screenshot of text, paste the text instead. Images cost more.",
-      tip_ok: "Looks lean. Send it.",
-      live_step: "Step {n} of 5", live_done: "Your five habits."
-    },
-    ar: {
-      kick: "دقيقتان · مجانًا", h1: "نفس النتيجة، <em>بتوكنز أقل</em>", win: "حدود المحادثة تطول، وفاتورة الـ API تنزل.",
-      lede: "خمس عادات في دقيقتين تقريبًا. اختر الأقرب لطريقتك.",
-      pick: "كيف تستخدم الذكاء الاصطناعي؟", skip: "بس افحص طلب",
-      w_chat: "أسولف معه", w_chat_d: "تطبيقات ChatGPT أو Claude أو Gemini",
-      w_code: "أبرمج مع وكيل", w_code_d: "Claude Code أو Cursor أو Copilot",
-      w_api: "أدفع على API", w_api_d: "تطبيقي يكلّم نموذج", waste: "تروح على:",
-      w_chat_x: "ملفات كاملة، محادثة ما تخلص، صور شاشة",
-      w_code_x: "وكيل يفتح كل ملف، جلسات قديمة، ملف قواعد طويل",
-      w_api_x: "مقاطع كثيرة، ردود طويلة، أقوى نموذج على مهام سهلة",
-      step: "{n}/5", spot: "أيهم ياخذ توكنز أقل؟", right: "صح.", wrong: "الثاني ياخذ أقل.",
-      saved: "توكنز أقل بـ {p}%", tk: "~{n} توكن", tk_b: "يُحسب كـ ~{n} توكن", finish: "شوف عاداتي",
-      side_h: "التوكنز لكل طلب", side_avg: "أقل في المتوسط", side_empty: "اختياراتك تطلع هنا.",
-      done_h: "عاداتك الخمس", done_p: "في هذي الطلبات النسخة المختصرة استهلكت توكنز أقل بحوالي {p}%. عرفتها {n} من 5.",
-      done_chat: "في اشتراك ChatGPT أو Claude أو Gemini، هذا يعني توصل لحدّك متأخر.",
-      done_code: "في اشتراك Claude Code أو Cursor حدودك تطول، وبتسعير الـ API نفس النسبة تنقص من الفاتورة.",
-      done_api: "بتسعير الـ API، هذي تقريبًا نفس النسبة تنقص من فاتورتك.",
-      extra: "ولكل الحالات: المهام الصغيرة مثل إعادة صياغة سريعة أو تصنيف نعم/لا نادرًا تحتاج أكبر نموذج، والنماذج الأصغر سعر التوكن فيها جزء بسيط.",
-      copy_list: "انسخ القائمة", to_prompts: "التالي: اكتب طلبات أوضح", again: "جرّب غيره",
-      chk_h: "افحص طلب", chk_p: "الصق شي ناوي ترسله، وتطلع لك تقدير للتوكنز ووش تقدر تشيل.",
-      ph: "الصق الطلب هنا…", chk_n: "~{n} توكن", private: "اللي تلصقه يبقى في متصفحك.",
-      chk_rough: "تقدير تقريبي. كل نموذج يحسب بشكل مختلف شوي، والعربي غالبًا ياخذ توكنز أكثر للكلمة من الإنجليزي.",
-      tip_long: "هذا طويل. إذا سؤالك عن جزء واحد، الصق هذا الجزء بس.",
-      tip_lines: "أسطر كثيرة. إذا هو سجل أو ملف، خل الجزء اللي حول الخطأ.",
-      tip_out: "طالب إجابة طويلة. الرد أغلى من السؤال، فاطلب الطول اللي تحتاجه.",
-      tip_len: "حدد طول الرد: «3 نقاط» أو «أقل من 100 كلمة».",
-      tip_dup: "فيه أسطر مكررة. احذف النسخ.",
-      tip_img: "إذا هي صورة شاشة فيها نص، الصق النص بدالها. الصور أغلى.",
-      tip_ok: "مختصر وزين. أرسله.",
-      live_step: "الخطوة {n} من 5", live_done: "عاداتك الخمس."
-    }
-  };
-  // each world: five habits. t the habit, l why it matters, a the costly ask, b the lean one, ta/tb rough tokens, y what changed.
-  // bill: the lean one sends the same tokens but is billed for fewer (caching, batch)
-  var W = {
-    en: {
-      chat: [
-        { t: "Paste only the part you're asking about", l: "Everything you paste gets read, and it stays in the chat, so it counts again with every follow-up.",
-          a: "[pastes the whole 40-page lease]\nwhat's the notice period if I want to move out early?", ta: 20000,
-          b: "[pastes only section 12, Ending the lease]\nwhat's the notice period if I want to move out early?", tb: 700,
-          y: "Same answer. The other 39 pages had nothing to do with the question." },
-        { t: "Say how long the answer should be", l: "What the AI writes back is the costly part. Paid APIs charge several times more for it, and in a chat app long answers use up your limit faster.",
-          a: "explain intermittent fasting", ta: 1400,
-          b: "explain intermittent fasting in 5 bullets, I just want the basics", tb: 220,
-          y: "Without a length it tends to write a whole article, with history and a meal plan you didn't ask for." },
-        { t: "New topic, new chat", l: "Every message sends the whole chat along with it. Message 60 drags the first 59 behind it.",
-          a: "(message 61 of your trip-planning chat)\nbtw what's a quick dinner with chicken and rice?", ta: 30000,
-          b: "(new chat)\nquick dinner with chicken and rice? 20 minutes max", tb: 60,
-          y: "Your dinner question was carrying three weeks of flight and hotel talk. Chat apps count that against your limits too." },
-        { t: "Paste the text, not a screenshot", l: "Images are counted by size. A full-screen screenshot can cost more than a page of typed text.",
-          a: "[full-screen screenshot of an error box]\nwhy does this keep happening?", ta: 1600,
-          b: "\"Error 0x80070005: access denied\" when installing updates on windows 11. why?", tb: 40,
-          y: "It only needed one line from that screenshot. Copy the error text when you can." },
-        { t: "Ask related things in one message", l: "Three messages in a row means the chat gets sent three times.",
-          a: "msg 1: make this paragraph shorter\nmsg 2: now fix the grammar\nmsg 3: now make it sound friendlier", ta: 2400,
-          b: "make this paragraph shorter, fix the grammar, and make it sound a bit friendlier", tb: 800,
-          y: "One round instead of three, and you skip two drafts you were going to throw away." }
-      ],
-      code: [
-        { t: "Tell it which file", l: "If you don't say where to look, the agent opens file after file, and every one is tokens.",
-          a: "login is broken, fix it", ta: 60000,
-          b: "login fails after the token expires. check isExpired() in src/auth/session.ts", tb: 6000,
-          y: "With a file and a function name it reads one file instead of searching through 25." },
-        { t: "Clear the chat between tasks", l: "The agent re-reads the whole session on every turn. Old tasks keep costing you until you clear them.",
-          a: "(3 hours into a session about the checkout page)\nnow add dark mode to settings", ta: 150000,
-          b: "/clear\nadd dark mode to the settings page. theme colors are in styles/theme.css", tb: 8000,
-          y: "The checkout work had nothing to do with dark mode. /clear in Claude Code, or a new chat in Cursor, drops it." },
-        { t: "Keep the rules file short", l: "CLAUDE.md, .cursorrules and AGENTS.md are loaded into every request, whether they help that turn or not.",
-          a: "a 900-line CLAUDE.md with the whole style guide and old meeting notes", ta: 12000,
-          b: "a 40-line CLAUDE.md: how to run tests, where things live, and the 5 rules it keeps breaking", tb: 600,
-          y: "You pay for that file on every turn of every session. Move the rest to docs it can open when it needs them." },
-        { t: "Let a small model do the looking around", l: "Searching and reading files is most of an agent's work, and a small model does it fine. Save the biggest model for planning, or for when the same error keeps coming back.",
-          a: "find every place that calls getUser() and update it to the new signature", ta: 45000,
-          b: "have a subagent on a small model list every call to getUser() with file and line, then update them", tb: 4000,
-          y: "Your main session gets a short list instead of 30 opened files, and the reading is billed at a small model's price. In Claude Code, give the subagent model: haiku." },
-        { t: "Run only the tests you need", l: "Everything a command prints goes back into the agent's context.",
-          a: "run all the tests", ta: 25000,
-          b: "run tests/test_auth.py and only show me what fails", tb: 1500,
-          y: "A full test run can print thousands of lines, and the agent reads every one." }
-      ],
-      api: [
-        { t: "Send fewer, better chunks", l: "In a search-then-answer (RAG) app, every chunk you add is billed, whether the model uses it or not.",
-          a: "the top 20 search results + the user's question", ta: 10000,
-          b: "the top 3 results after re-ranking + the user's question", tb: 1500,
-          y: "The answer is usually in the first few chunks anyway. Re-rank, then cut." },
-        { t: "Cap the output", l: "Set max_tokens and ask only for what your code reads. Output is usually priced several times higher than input.",
-          a: "Classify this review as positive or negative and explain your reasoning.", ta: 400,
-          b: "Classify this review. Reply with one word: positive or negative.\n(max_tokens: 5)", tb: 110,
-          y: "Your code throws the explanation away, so don't pay for it." },
-        { t: "Put the fixed part first, and cache it", l: "Prompt caching bills a repeated opening at a fraction of the price (on Claude, a cache read costs a tenth). The opening has to be exactly the same each call.",
-          a: "today's date and the question, then your 4,000-token instructions", ta: 4050,
-          b: "your 4,000-token instructions (cached), then today's date and the question", tb: 450, bill: 1,
-          y: "With the date first, the opening changed on every call, so nothing was ever read from the cache." },
-        { t: "Send easy jobs to a small model", l: "Sorting, tagging and pulling out fields rarely need the top model. Small ones (Haiku, Flash, the mini models) often cost a fifth of the price or less.",
-          a: "label 10,000 reviews as positive or negative with the top model", ta: 2000000,
-          b: "the same 10,000 on a small model, after checking 100 of them against the top model's answers", tb: 400000, bill: 1,
-          y: "Same labels for a fraction of the bill. Test on a sample first, and keep the big model for the hard questions." },
-        { t: "Batch what can wait", l: "Anthropic, OpenAI and Google each have a batch API at half price, with results within 24 hours.",
-          a: "summarise 10,000 support tickets tonight, one live call each", ta: 5000000,
-          b: "send the same 10,000 through the batch API", tb: 2500000, bill: 1,
-          y: "Same model and the same answers for half the bill. Use it for anything nobody is waiting on." }
-      ]
-    },
-    ar: {
-      chat: [
-        { t: "الصق الجزء اللي تسأل عنه بس", l: "كل شي تلصقه ينقرأ، ويبقى في المحادثة، فينحسب عليك مرة ثانية مع كل سؤال بعده.",
-          a: "[يلصق عقد الإيجار كامل، 40 صفحة]\nكم مدة الإشعار إذا بطلع من الشقة بدري؟", ta: 20000,
-          b: "[يلصق البند 12 بس، إنهاء العقد]\nكم مدة الإشعار إذا بطلع من الشقة بدري؟", tb: 700,
-          y: "نفس الإجابة. الـ 39 صفحة الباقية ما لها دخل بالسؤال." },
-        { t: "حدد طول الإجابة", l: "اللي يكتبه لك هو الجزء الغالي. الـ API المدفوعة تحسبه بأضعاف السؤال، وفي تطبيق المحادثة الردود الطويلة تخلّص حدّك أسرع.",
-          a: "اشرح لي الصيام المتقطع", ta: 1400,
-          b: "اشرح لي الصيام المتقطع في 5 نقاط، أبي الأساسيات بس", tb: 220,
-          y: "بدون طول محدد يكتب لك مقال كامل، فيه تاريخ وجدول وجبات ما طلبته." },
-        { t: "موضوع جديد، محادثة جديدة", l: "كل رسالة ترسل معها المحادثة كاملة. الرسالة رقم 60 تسحب الـ 59 اللي قبلها.",
-          a: "(الرسالة 61 في محادثة تخطيط السفر)\nعلى فكرة، وش عشاء سريع بدجاج ورز؟", ta: 30000,
-          b: "(محادثة جديدة)\nعشاء سريع بدجاج ورز؟ 20 دقيقة بالكثير", tb: 60,
-          y: "سؤال العشاء كان شايل معه ثلاث أسابيع من كلام الطيران والفنادق، والتطبيقات تحسبه من حدّك بعد." },
-        { t: "الصق النص، مو صورة الشاشة", l: "الصور تنحسب بحجمها. صورة شاشة كاملة ممكن تكلّف أكثر من صفحة نص.",
-          a: "[صورة شاشة كاملة لرسالة خطأ]\nليش يطلع لي هذا كل مرة؟", ta: 1600,
-          b: "«Error 0x80070005: access denied» لما أثبّت تحديثات ويندوز 11. ليش؟", tb: 40,
-          y: "كان يحتاج سطر واحد من الصورة. انسخ نص الخطأ إذا تقدر." },
-        { t: "اسأل الأشياء المترابطة في رسالة وحدة", l: "ثلاث رسائل ورا بعض يعني المحادثة تنرسل ثلاث مرات.",
-          a: "رسالة 1: اختصر هالفقرة\nرسالة 2: الحين صحح القواعد\nرسالة 3: الحين خلها ألطف", ta: 2400,
-          b: "اختصر هالفقرة، وصحح القواعد، وخلها ألطف شوي", tb: 800,
-          y: "جولة وحدة بدل ثلاث، وتختصر مسودتين كنت بترميهم." }
-      ],
-      code: [
-        { t: "قل له أي ملف", l: "إذا ما قلت وين يدوّر، الوكيل يفتح ملف ورا ملف، وكل ملف توكنز.",
-          a: "تسجيل الدخول خربان، صلّحه", ta: 60000,
-          b: "تسجيل الدخول يفشل بعد ما ينتهي التوكن. شيّك على isExpired() في src/auth/session.ts", tb: 6000,
-          y: "مع اسم الملف والدالة يقرأ ملف واحد بدل ما يدوّر في 25." },
-        { t: "امسح المحادثة بين المهام", l: "الوكيل يعيد قراءة الجلسة كاملة كل دور. المهام القديمة تكلّفك لين تمسحها.",
-          a: "(بعد 3 ساعات في جلسة عن صفحة الدفع)\nالحين ضيف الوضع الليلي للإعدادات", ta: 150000,
-          b: "/clear\nضيف الوضع الليلي لصفحة الإعدادات. ألوان الثيم في styles/theme.css", tb: 8000,
-          y: "شغل صفحة الدفع ما له علاقة بالوضع الليلي. ‎/clear في Claude Code، أو محادثة جديدة في Cursor، يشيله." },
-        { t: "خل ملف القواعد قصير", l: "CLAUDE.md و .cursorrules و AGENTS.md تنحمّل مع كل طلب، سواء فادت أو لا.",
-          a: "ملف CLAUDE.md من 900 سطر فيه دليل الأسلوب كامل وملاحظات اجتماعات قديمة", ta: 12000,
-          b: "ملف CLAUDE.md من 40 سطر: كيف تشغّل الاختبارات، وين الأشياء، و5 قواعد دايم يكسرها", tb: 600,
-          y: "تدفع حق هالملف كل دور في كل جلسة. انقل الباقي لمستندات يفتحها وقت الحاجة." },
-        { t: "خل نموذج صغير يدوّر عنك", l: "التدوير في الملفات وقراءة الكود أغلب شغل الوكيل، والنموذج الصغير يسويه زين. خل النموذج الكبير للتخطيط، أو لما يتكرر نفس الخطأ.",
-          a: "دوّر على كل مكان ينادي getUser() وحدّثه للشكل الجديد", ta: 45000,
-          b: "خل وكيل فرعي على نموذج صغير يطلع لي كل استدعاء لـ getUser() بالملف والسطر، وبعدين حدّثها", tb: 4000,
-          y: "جلستك الأساسية يوصلها قائمة قصيرة بدل 30 ملف مفتوح، والقراءة تنحسب بسعر النموذج الصغير. في Claude Code حط model: haiku للوكيل الفرعي." },
-        { t: "شغّل الاختبارات اللي تحتاجها بس", l: "كل شي يطبعه الأمر يرجع لسياق الوكيل.",
-          a: "شغّل كل الاختبارات", ta: 25000,
-          b: "شغّل tests/test_auth.py وورني اللي يفشل بس", tb: 1500,
-          y: "تشغيل كل الاختبارات ممكن يطبع آلاف الأسطر، والوكيل يقرأها كلها." }
-      ],
-      api: [
-        { t: "أرسل مقاطع أقل وأدق", l: "في تطبيق يبحث ثم يجاوب (RAG)، كل مقطع تضيفه محسوب عليك، استخدمه النموذج أو لا.",
-          a: "أول 20 نتيجة بحث + سؤال المستخدم", ta: 10000,
-          b: "أول 3 نتائج بعد إعادة الترتيب + سؤال المستخدم", tb: 1500,
-          y: "الإجابة غالبًا في أول كم مقطع. رتّب، وبعدين قص." },
-        { t: "حدد سقف للرد", l: "حط max_tokens واطلب اللي يقرأه كودك بس. الرد غالبًا سعره أضعاف المدخل.",
-          a: "صنّف هذي المراجعة إيجابية أو سلبية واشرح سببك.", ta: 400,
-          b: "صنّف هذي المراجعة. رد بكلمة وحدة: إيجابية أو سلبية.\n(max_tokens: 5)", tb: 110,
-          y: "كودك يرمي الشرح، فلا تدفع حقه." },
-        { t: "حط الجزء الثابت أول، وخزّنه", l: "التخزين المؤقت للطلب (prompt caching) يحسب البداية المكررة بجزء من السعر (في Claude قراءة الكاش بعُشر السعر). لازم البداية تكون نفسها بالضبط كل مرة.",
-          a: "تاريخ اليوم والسؤال، وبعدها تعليماتك اللي 4,000 توكن", ta: 4050,
-          b: "تعليماتك اللي 4,000 توكن (مخزّنة)، وبعدها تاريخ اليوم والسؤال", tb: 450, bill: 1,
-          y: "لما التاريخ أول، البداية تتغير كل طلب، فما انقرأ شي من الكاش أبد." },
-        { t: "ودّ المهام السهلة لنموذج صغير", l: "التصنيف والوسم واستخراج البيانات نادرًا تحتاج أقوى نموذج. النماذج الصغيرة (Haiku و Flash ونماذج mini) غالبًا سعرها خُمس السعر أو أقل.",
-          a: "صنّف 10,000 مراجعة إيجابية أو سلبية بأقوى نموذج", ta: 2000000,
-          b: "نفس الـ 10,000 على نموذج صغير، بعد ما تجرّبه على 100 وتقارنها بإجابات النموذج الكبير", tb: 400000, bill: 1,
-          y: "نفس التصنيف بجزء من الفاتورة. جرّب على عينة أول، وخل النموذج الكبير للأسئلة الصعبة." },
-        { t: "جمّع اللي يقدر ينتظر", l: "Anthropic و OpenAI و Google كلهم عندهم batch API بنص السعر، والنتائج خلال 24 ساعة.",
-          a: "لخّص 10,000 تذكرة دعم الليلة، كل وحدة بطلب مباشر", ta: 5000000,
-          b: "نفس الـ 10,000 عن طريق الـ batch API", tb: 2500000, bill: 1,
-          y: "نفس النموذج ونفس الإجابات بنص الفاتورة. استخدمه لأي شي محد ينتظره." }
-      ]
-    }
-  };
-  // S.s: 0 the start, 1-5 one habit each, 6 the habits and the prompt check; S.p: which option was tapped at each step
-  var KEY = "nextfit-tokenlab", S = { w: "chat", s: 0, p: {} };
-  try { var saved = JSON.parse(localStorage.getItem(KEY) || "null"); if (saved && W.en[saved.w] && saved.p) S = saved; } catch (e) {}
-  if (/[?&]check\b/.test(location.search)) S.s = 6;
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
-  function hs() { return W[L()][S.w]; }
-  function good(k) { return k % 2 ? "b" : "a"; }
-  function right() { var r = 0; for (var k = 1; k <= 5; k++) if (S.p[k] === good(k)) r++; return r; }
-  function pct(h) { return Math.round((1 - h.tb / h.ta) * 100); }
-  function avg() { var d = [], hh = hs(); for (var k = 1; k <= 5; k++) if (S.p[k]) d.push(pct(hh[k - 1])); return d.length ? Math.round(d.reduce(function (a, b) { return a + b; }, 0) / d.length) : 0; }
-  function num(x) { return x.toLocaleString(L() === "ar" ? "ar-SA-u-nu-latn" : "en-US"); }
-  function est(s) { var ar = (s.match(/[؀-ۿ]/g) || []).length; return Math.round((s.length - ar) / 4 + ar / 2.5); }
-
-  function steps() {
-    var el = $("steps"); el.hidden = S.s === 0;
-    var hh = hs();
-    el.innerHTML = hh.map(function (h, i) {
-      var k = i + 1, cls = S.s === k ? "now" : (S.p[k] || S.s > k ? "done" : "");
-      return '<li><button type="button" ' + cssc(i) + ' class="' + cls + '" data-go="' + k + '"' + (cls ? "" : " disabled") + (S.s === k ? ' aria-current="step"' : "") +
-        "><i></i><span>" + esc(t("step", { n: k })) + (S.p[k] ? '<b class="ck" aria-hidden="true">✓</b>' : "") + "</span></button></li>";
-    }).join("");
-  }
-  function side() {
-    var el = $("side"); el.hidden = S.s === 0 || S.s === 6;
-    if (el.hidden) return;
-    var hh = hs(), any = Object.keys(S.p).length;
-    el.innerHTML = '<div class="card"><h3>' + esc(t("side_h")) + "</h3>" +
-      (any ? '<div class="big">' + avg() + "%<small>" + esc(t("side_avg")) + "</small></div>" : '<p class="empty-note">' + esc(t("side_empty")) + "</p>") +
-      '<ul class="tl">' + hh.map(function (h, i) {
-        if (!S.p[i + 1]) return '<li class="ghost"><span>' + esc(h.t) + "</span><span></span></li>";
-        return "<li " + cssc(i) + "><span>" + esc(h.t) + "</span><span>" + num(h.ta) + " → " + num(h.tb) + '</span><i style="--w:' + (100 - pct(h)) + '%"></i></li>';
-      }).join("") + "</ul></div>";
-  }
-  function intro() {
-    return '<div class="enter"><span class="kick">' + esc(t("kick")) + "</span><h1>" + t("h1") + '</h1><p class="win">' + esc(t("win")) + '</p><p class="lede">' + esc(t("lede")) + "</p>" +
-      '<p class="lbl">' + esc(t("pick")) + '</p><div class="worlds" role="group" aria-label="' + esc(t("pick")) + '">' + ["chat", "code", "api"].map(function (w) {
-        return '<button type="button" class="world" data-w="' + w + '"><b>' + esc(t("w_" + w)) + "</b><small>" + esc(t("w_" + w + "_d")) + '</small><small class="waste"><b>' + esc(t("waste")) + "</b> " + esc(t("w_" + w + "_x")) + "</small></button>";
-      }).join("") + "</div>" +
-      '<div class="row"><button type="button" class="link" data-go="6">' + esc(t("skip")) + "</button></div></div>";
-  }
-  function habit(k) {
-    var h = hs()[k - 1], q = S.p[k], gd = good(k), bad = gd === "a" ? "b" : "a", o = {};
-    o[gd] = { x: h.b, n: h.tb, bill: h.bill }; o[bad] = { x: h.a, n: h.ta };
-    return '<div class="enter" ' + cssc(k - 1) + '><span class="tag">' + esc(t("step", { n: k })) + "</span>" +
-      (right() ? '<span class="score" id="score">' + esc(t("score", { n: right() })) + "</span>" : "") +
-      '<h2 id="st-h" tabindex="-1">' + esc(h.t) + '</h2><p class="lede">' + esc(h.l) + "</p>" +
-      '<p class="lbl">' + esc(t("spot")) + '</p><div class="quiz">' + ["a", "b"].map(function (x) {
-        var cls = q ? (x === gd ? "right" : (q === x ? "wrong" : "dim")) : "";
-        return '<button type="button" class="opt ' + cls + '" data-o="' + x + '" data-good="' + gd + '"' + (q ? " disabled" : "") + '><span class="ab">' + x.toUpperCase() +
-          '</span><span><span class="tx">' + esc(o[x].x) + "</span>" + (q ? '<br><span class="tk">' + esc(t(o[x].bill ? "tk_b" : "tk", { n: num(o[x].n) })) + "</span>" : "") + "</span></button>";
-      }).join("") + "</div>" +
-      (q ? '<p class="fb"><b>' + esc(q === gd ? t("right") : t("wrong")) + '</b> <span class="saved">' + esc(t("saved", { p: pct(h) })) + "</span>. " + esc(h.y) + "</p>" +
-        '<div class="row">' + (k > 1 ? '<button type="button" class="btn sm" data-go="' + (k - 1) + '">' + esc(t("back")) + "</button>" : "") +
-        '<button type="button" class="btn pri" id="next" data-go="' + (k + 1) + '">' + esc(k === 5 ? t("finish") : t("next")) + ARR + "</button></div>" : "") +
-      "</div>";
-  }
-  function done() {
-    var hh = hs(), k = Object.keys(S.p).length;
-    return '<div class="enter">' + (k ? '<span class="badge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>' +
-        '<h2 tabindex="-1" id="st-h">' + esc(t("done_h")) + '</h2><p class="lede">' + esc(t("done_p", { p: avg(), n: right() })) + " " + esc(t("done_" + S.w)) + "</p>" +
-        '<ol class="habits">' + hh.map(function (h, i) { return "<li " + cssc(i) + "><span>" + esc(h.t) + "</span></li>"; }).join("") + "</ol>" +
-        '<p class="empty-note" style="margin-top:12px">' + esc(t("extra")) + "</p>" +
-        '<div class="row"><button type="button" class="btn pri" data-copy>' + esc(t("copy_list")) + '</button><a class="btn" href="/prompts">' + esc(t("to_prompts")) + ARR + "</a></div>" +
-        '<div class="row" style="margin-top:6px"><button type="button" class="link" data-again>' + esc(t("again")) + "</button></div>" : "") +
-      '<section class="practice' + (k ? "" : " solo") + '"><h2 id="' + (k ? "pr-h" : "st-h") + '" tabindex="-1">' + esc(t("chk_h")) + '</h2><p class="lede">' + esc(t("chk_p")) + "</p>" +
-      '<textarea id="free" style="min-height:140px;margin-top:12px" placeholder="' + esc(t("ph")) + '"></textarea>' +
-      '<p class="count" id="cnt" aria-live="polite"></p><ul class="tips" id="tips"></ul>' +
-      '<p class="empty-note" style="margin-top:10px">' + esc(t("chk_rough")) + " " + esc(t("private")) + "</p></section>" +
-      (k ? "" : '<div class="row"><button type="button" class="link" data-go="0">' + esc(t("back")) + "</button></div>") + "</div>";
-  }
-  function check() {
-    var v = $("free").value, s = v.trim(), n = est(v), tips = [];
-    $("cnt").textContent = s ? t("chk_n", { n: num(n) }) : "";
-    if (!s) { $("tips").innerHTML = ""; return; }
-    var lines = v.split(/\n/).map(function (x) { return x.trim(); }).filter(function (x) { return x.length > 20; }), dup = {};
-    if (n > 1500) tips.push("tip_long");
-    if (v.split(/\n/).length > 80) tips.push("tip_lines");
-    if (/\b(in detail|detailed|everything|comprehensive|thorough|all about|full explanation|step[- ]by[- ]step|elaborate)\b|بالتفصيل|مفصل|كل شي|كل شيء|شامل|شرح كامل/i.test(v)) tips.push("tip_out");
-    else if (!/\d+\s*(words?|bullets?|points?|lines?|sentences?|paragraphs?|كلمة|كلمات|نقاط|نقطة|أسطر|سطر|جمل|فقرات)|\b(short|brief|briefly|one line|one word|concise|tl;?dr|yes or no)\b|مختصر|باختصار|سطر واحد|كلمة وحدة|كلمة واحدة/i.test(v)) tips.push("tip_len");
-    if (lines.some(function (x) { if (dup[x]) return true; dup[x] = 1; return false; })) tips.push("tip_dup");
-    if (/screenshot|screen shot|attached (image|picture)|سكرين|صورة الشاشة|صورة شاشة/i.test(v)) tips.push("tip_img");
-    $("tips").innerHTML = (tips.length ? tips : ["tip_ok"]).map(function (k) { return '<li class="' + (k === "tip_ok" ? "ok" : "") + '">' + esc(t(k)) + "</li>"; }).join("");
-  }
-  function go(k, focus) {
-    S.s = k; save();
-    $("stage").innerHTML = k === 0 ? intro() : k === 6 ? done() : habit(k);
-    if (k === go.last && $("stage").firstElementChild) $("stage").firstElementChild.classList.remove("enter");
-    go.last = k;
-    steps(); side();
-    if ($("free")) { $("free").oninput = check; check(); }
-    if (focus) { var h = $("st-h") || $("stage"); h.focus({ preventScroll: true }); window.scrollTo({ top: 0, behavior: "smooth" }); }
-    if (k === 6 && Object.keys(S.p).length && focus) setTimeout(function () { burst(document.querySelector(".badge")); }, 150);
-    say(k >= 1 && k <= 5 ? t("live_step", { n: k }) + ": " + hs()[k - 1].t : k === 6 && Object.keys(S.p).length ? t("live_done") : "");
-  }
-  document.addEventListener("click", function (e) {
-    var b = e.target.closest("button"); if (!b) return;
-    if (b.dataset.w) { if (b.dataset.w !== S.w) { S.w = b.dataset.w; S.p = {}; } go(1, true); return; }  // picking a world starts it
-    if (b.dataset.o) {
-      S.p[S.s] = b.dataset.o; go(S.s);
-      var picked = document.querySelector('.opt[data-o="' + b.dataset.o + '"]'), h = hs()[S.s - 1];
-      if (b.dataset.o === b.dataset.good) { burst(picked); var sc = $("score"); if (sc) sc.classList.add("bump"); } else if (picked) picked.classList.add("now");
-      say((b.dataset.o === b.dataset.good ? t("right") : t("wrong")) + " " + t("saved", { p: pct(h) }) + ". " + h.y);
-      setTimeout(function () { var nx = $("next"); if (nx) nx.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, 60);
-      return;
-    }
-    if (b.dataset.go != null) { go(+b.dataset.go, true); return; }
-    if (b.hasAttribute("data-copy")) { copy(hs().map(function (h, i) { return (i + 1) + ". " + h.t + ": " + h.l; }).join("\n")); return; }
-    if (b.hasAttribute("data-again")) { S.p = {}; go(0, true); return; }
-  });
-  boot(function () {
-    chrome("t_tokens");
-    $("side").setAttribute("aria-label", t("side_h"));
-    var keep = $("free") && $("free").value;
-    go(S.s);
-    if (keep) { $("free").value = keep; check(); }
-  });
-"""
-
 
 def skills_page():
     """/skills: the 10 best skills to give Claude, each with its point of view, a rating out of 10 and, when opened,
@@ -4620,6 +3832,7 @@ SKILLS_HTML = r"""<!doctype html><html lang="en" dir="ltr" data-theme="dark"><he
 <meta property="og:image" content="%%SITE%%/brand/og-skills.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#0F141D">
 <link rel="icon" type="image/png" sizes="32x32" href="/brand/icon-32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<script src="/bar.js" defer></script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
 %%ADSENSE%%
@@ -5074,7 +4287,7 @@ def sitemap():
     urls = "".join(f"<url><loc>{SITE}/p/{html.escape(urllib.parse.quote(r['id'], safe=':/'))}</loc><lastmod>{r['worded_at'][:10]}</lastmod></url>" for r in rows)
     topics = "".join(f"<url><loc>{SITE}/t/{t[0]}</loc><changefreq>hourly</changefreq></url>" for t in TOPICS)
     topics += "".join(f"<url><loc>{SITE}/u/{u[0]}</loc><changefreq>hourly</changefreq></url>" for u in USES)
-    return f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>{SITE}/</loc><changefreq>hourly</changefreq></url><url><loc>{SITE}/skills</loc><changefreq>daily</changefreq></url><url><loc>{SITE}/prompts</loc><changefreq>monthly</changefreq></url><url><loc>{SITE}/tokens</loc><changefreq>monthly</changefreq></url><url><loc>{SITE}/early</loc><changefreq>daily</changefreq></url><url><loc>{SITE}/tested</loc><changefreq>weekly</changefreq></url><url><loc>{SITE}/privacy</loc></url>{topics}{urls}</urlset>'
+    return f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>{SITE}/</loc><changefreq>hourly</changefreq></url><url><loc>{SITE}/skills</loc><changefreq>daily</changefreq></url><url><loc>{SITE}/prompts</loc><changefreq>monthly</changefreq></url><url><loc>{SITE}/tokens</loc><changefreq>monthly</changefreq></url><url><loc>{SITE}/stack</loc><changefreq>monthly</changefreq></url><url><loc>{SITE}/early</loc><changefreq>daily</changefreq></url><url><loc>{SITE}/tested</loc><changefreq>weekly</changefreq></url><url><loc>{SITE}/privacy</loc></url>{topics}{urls}</urlset>'
 
 
 def rss():
@@ -5214,6 +4427,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, lab_page(), "text/html; charset=utf-8", "public, max-age=900")
             if path in ("/tokens", "/tokens/"):
                 return self.send(200, token_lab_page(), "text/html; charset=utf-8", "public, max-age=900")
+            if path in ("/stack", "/stack/"):
+                return self.send(200, stack_lab_page(), "text/html; charset=utf-8", "public, max-age=900")
+            if path == "/bar.js":  # the family bar shared with Zadia, Lab and the portfolio (nasurm/lab bar/bar.js)
+                return self.send(200, _lab_file("bar.js"), "application/javascript; charset=utf-8", "public, max-age=3600")
             if path in ("/skills", "/skills/"):
                 return self.send(200, skills_page(), "text/html; charset=utf-8", "public, max-age=900")
             if path in ("/tested", "/tested/"):
