@@ -53,6 +53,7 @@ services:
       - ../brand:/app/brand:ro
       - ../hero3d:/app/hero3d:ro
       - ../tour:/app/tour:ro
+      - ../labs:/app/labs:ro  # the labs' engines and the family bar, copied from nasurm/lab
       - ../cards:/app/cards:ro
       - ../tested.py:/app/tested.py:ro
       - ../tested.html:/app/tested.html:ro
