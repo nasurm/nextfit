@@ -307,12 +307,42 @@ def latin(text):
     return bool(letters) and len(ok) >= 0.7 * len(letters)
 
 
-def lure(repo):
+def lure(repo, look=False):
+    """A fake "free download" repo. One with no code, no licence file and almost nothing in it looks like one too, unless
+    (with look) it holds instructions for AI agents: Claude skills, CLAUDE.md, Cursor rules are Markdown and nothing else."""
     d = repo.get("description") or ""
     no_code = not repo.get("language") and not repo.get("license")
     name, owner = (repo.get("name") or "").lower(), ((repo.get("owner") or {}).get("login") or "").lower()
     brand = any(b in name and b.split("-")[0] not in owner for b in BRANDS)
-    return bool(LURE.search(d) or LURE_NAME.search(name) or brand or (no_code and repo.get("size", 0) < 50))
+    if LURE.search(d) or LURE_NAME.search(name) or brand:
+        return True
+    if no_code and repo.get("size", 0) < 50:
+        return not (look and repo.get("full_name") and agent_files(repo["full_name"]))
+    return False
+
+
+# What makes a repo with no code a real one for AI agents, at its root: files, then folders (folders only show in a listing).
+AGENT_FILES = ["SKILL.md", "CLAUDE.md", "AGENTS.md", "GEMINI.md", ".cursorrules", ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json"]
+AGENT_DIRS = {"skills", ".claude", ".claude-plugin", ".cursor"}
+
+
+def agent_files(full):
+    """Whether a repo holds instructions for AI agents at its root: one listing with a token, else a look at each file."""
+    if os.environ.get("TOPHUB_GITHUB_TOKEN"):
+        try:
+            names = {f["name"] for f in get_json(f"https://api.github.com/repos/{full}/contents/", gh_headers(), timeout=10) if isinstance(f, dict)}
+            return bool(names & (AGENT_DIRS | {f for f in AGENT_FILES if "/" not in f}))
+        except Exception:
+            pass
+
+    def has(path):
+        try:
+            fetch(raw_gh(full, path), method="HEAD", timeout=8)
+            return True
+        except Exception:
+            return False
+    with ThreadPoolExecutor(4) as ex:
+        return any(ex.map(has, AGENT_FILES))
 
 
 def projects_for(text):
@@ -652,10 +682,9 @@ def gather_github(errors):
                 except Exception as e:
                     errors.append(f"github {q}: {e}")
                     continue
+                keep = [r for r in found if r.get("description") and latin(r["description"]) and not lure(r, look=True)]
                 with lock:
-                    for r in found:
-                        if not r.get("description") or lure(r) or not latin(r["description"]):
-                            continue
+                    for r in keep:
                         topic = "skills" if is_skill(r.get("name"), r.get("description"), r.get("topics")) else tid
                         added += upsert(gh_row(r, topic, kind), iso(t))
                     db().commit()
@@ -2108,21 +2137,38 @@ def named_in(q):
     return None
 
 
+_left_out = {}       # catalog id (lower case) -> why a repo someone linked to was not added: the search says so
+
+
 def lookup_named(kind, full, seen_at):
     """Fetches the very project a link names and adds it, however small, through the same safety filters. Returns 1 if new."""
     if kind == "gh":
+        key = ("gh:" + full).lower()
         try:
             r = get_json(f"https://api.github.com/repos/{full}", gh_headers(), timeout=10)
         except urllib.error.HTTPError as e:
             if e.code != 404:
                 print(f"tophub: named github {full} failed ({e})", flush=True)
+            else:
+                _left_out[key] = "not_found"
             r = None
         except Exception as e:
             print(f"tophub: named github {full} failed ({e})", flush=True)
             r = None
         if not (isinstance(r, dict) and r.get("full_name")):
             return 0
-        row = gh_candidate(r, named=True)
+        why = left_out(r, named=True) or ("adult" if adult(r["full_name"], r.get("description"), " ".join(r.get("topics") or [])) else "")
+        if why:
+            if len(_left_out) > 5000:
+                _left_out.clear()
+            _left_out[key] = why
+            if why == "adult":  # never kept, even if it was in before (as upsert() does)
+                with lock:
+                    drop("gh:" + r["full_name"])
+                    db().commit()
+            return 0
+        _left_out.pop(key, None)
+        row = gh_row(r, *candidate_topic(r))
     else:
         path = {"model": "models", "dataset": "datasets", "space": "spaces"}[kind]
         try:
@@ -2160,19 +2206,21 @@ def live_lookup(q):
         found += [("hf", m) for m in hf_list("likes", "models", 6, q)]
     except Exception as e:
         print(f"tophub: live huggingface failed ({e})", flush=True)
-    added = 0
+    added, rows = 0, []
     words = [w for w in re.findall(r"[a-z0-9]+", key) if len(w) > 1]
+    for src, r in found:  # judged before the lock: a check may look at a repo's files
+        if src == "gh":
+            row = gh_candidate(r, named=all(w in r["full_name"].lower() for w in words))  # the very repo asked for, however small
+            if not row:
+                continue
+        else:
+            named = all(w in r["id"].lower() for w in words)
+            if (r.get("likes") or 0) < 5 and (r.get("downloads") or 0) < 500 and not named:  # nobody uses it yet
+                continue
+            row = hf_row(m=r, sort="model")
+        rows.append(row)
     with lock:
-        for src, r in found:
-            if src == "gh":
-                row = gh_candidate(r, named=all(w in r["full_name"].lower() for w in words))  # the very repo asked for, however small
-                if not row:
-                    continue
-            else:
-                named = all(w in r["id"].lower() for w in words)
-                if (r.get("likes") or 0) < 5 and (r.get("downloads") or 0) < 500 and not named:  # nobody uses it yet
-                    continue
-                row = hf_row(m=r, sort="model")
+        for row in rows:
             new = upsert(row, seen_at)
             added += new
             db().execute("UPDATE items SET priority=1 WHERE id=? AND worded_at IS NULL", (row["id"],))
@@ -2180,22 +2228,43 @@ def live_lookup(q):
     return added + pre
 
 
-def gh_candidate(r, named=False):
-    """A GitHub repo (a search result or /repos record) as a catalog row, or None when the catalog's filters keep it out:
-    forks, archived, no description, lures, scripts the page cannot show, barely starred or untouched for two years (unless
-    it is the very repo someone asked for). Adult projects are refused by upsert()."""
-    if r.get("fork") or r.get("archived") or r.get("private") or r.get("disabled"):
-        return None
-    if (not r.get("description") and not named) or lure(r) or (r.get("description") and not latin(r["description"])):
-        return None  # the very repo asked for may have no description: its README speaks for it
+def left_out(r, named=False):
+    """Why the catalog keeps a GitHub repo (a search result or /repos record) out, or "" when it lets it in: forks, archived,
+    no description, scripts the page cannot show, lures, barely starred or untouched for two years (the last three never
+    for the very repo someone asked for, which may have no description: its README speaks for it). Adult projects are
+    refused by upsert(). The cheap checks come first: a lure check may look at the repo's files."""
+    if r.get("fork"):
+        return "fork"
+    if r.get("archived"):
+        return "archived"
+    if r.get("private") or r.get("disabled"):
+        return "not_found"
+    if not r.get("description") and not named:
+        return "no_description"
+    if r.get("description") and not latin(r["description"]):
+        return "language"
+    if lure(r, look=True):
+        return "lure"
     if (r.get("stargazers_count") or 0) < 10 and not named:
-        return None
+        return "few_stars"
     if days_since((r.get("pushed_at") or "")[:10]) > 730 and not named:
+        return "stale"
+    return ""
+
+
+def gh_candidate(r, named=False):
+    """A GitHub repo as a catalog row, or None when left_out() keeps it out."""
+    if left_out(r, named):
         return None
+    return gh_row(r, *candidate_topic(r))
+
+
+def candidate_topic(r):
+    """(topic, kind) for a GitHub repo coming in: Claude skills by their name and files, rising when under 45 days old."""
     topic = guess_topic(r.get("topics") or [], f"{r.get('name') or ''} {r.get('description') or ''}")
     if topic != "skills" and {"skill", "skills"} & set(re.split(r"[^a-z0-9]+", (r.get("name") or "").lower())) and skill_repo(r["full_name"]):
         topic = "skills"
-    return gh_row(r, topic, "rising" if days_since((r.get("created_at") or "")[:10]) <= 45 else "proven")
+    return topic, "rising" if days_since((r.get("created_at") or "")[:10]) <= 45 else "proven"
 
 
 # ---------- discovery: what people are showing on Hacker News and Lobsters ----------
@@ -2578,8 +2647,10 @@ def feed(params, addr="?"):
     if link and page == 0:  # a link the catalog lacks: fetch that very project ("owner/repo" text searches its words too)
         looking = None if small else start_lookup("https://github.com/" + named[2] if named[1] == "gh" else
                                "https://huggingface.co/" + {"dataset": "datasets/", "space": "spaces/"}.get(named[1], "") + named[2], addr)
+        done = bool(looking and looking["state"] == "done")
+        why = _left_out.get(named[0].lower()) if done and named[1] == "gh" and not looking["added"] else None
         return {"items": [], "total": 0, "page": 0, "looking": bool(looking and looking["state"] == "running"),
-                "looked_up": looking["added"] if looking and looking["state"] == "done" else 0}
+                "looked_up": looking["added"] if done else 0, **({"left_out": why} if why else {})}
     if q:
         fq = fts_query(q)
         if not fq:

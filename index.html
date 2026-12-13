@@ -871,6 +871,9 @@ addEventListener("DOMContentLoaded", function () {
       ix_g1: "Result", ix_g2: "Context", ix_g3: "Example", ix_g4: "Research", ix_g5: "Ask me",
       ix_t_h: "Same results. Fewer tokens.", ix_t_p: "Chat limits that last longer. API bills that shrink.", ix_t_go: "Open the Token lab", ix_t_demo: "A 40-page lease, or just the section you're asking about",
       looking: "Looking…", looking_far: "Nothing here yet. Looking on GitHub and Hugging Face…", none_found: "Nothing found, here or on GitHub and Hugging Face. Try other words.",
+      lo_not_found: "GitHub has no public repo at that address.", lo_fork: "GitHub has it, but it's a fork. Nextfit lists the original: search for that one.",
+      lo_archived: "GitHub has it, but its owner archived it, so Nextfit leaves it out.", lo_language: "GitHub has it, but its description isn't in English or Arabic, so Nextfit leaves it out.",
+      lo_lure: "GitHub has it, but it has no code, no licence and almost nothing in it, which is how fake download repos look, so Nextfit leaves it out.",
       none_match: "Nothing matches. Try another filter.", offline: "Couldn't reach Nextfit just now. Try again in a minute.", more: "Loading more…",
       back: "Back", share: "Share", copy_link: "Copy link", share_more: "More…", pic_shared: "Link copied. Paste it in your post or as a link sticker", pic_saved: "Picture saved and link copied. Post it from the {a} app", share_text: "{n}: {v} on Nextfit. {r}", li_post: "{n}: {v}\n\n{r}\n\n{w}\n\nFull review on Nextfit: {u}", li_copied: "Post text copied too, in case LinkedIn opens empty", results_for: "Results for “{q}”", fit_q: "Does it fit?", best_for: "Best for", setup: "Setup", licence: "Licence",
       e_easy: "Easy", e_medium: "Medium", e_hard: "Hard",
@@ -922,6 +925,9 @@ addEventListener("DOMContentLoaded", function () {
       ix_g1: "النتيجة", ix_g2: "السياق", ix_g3: "المثال", ix_g4: "البحث", ix_g5: "اسألني",
       ix_t_h: "نفس النتيجة، بتوكنز أقل", ix_t_p: "حدود المحادثة تطول، وفاتورة الـ API تنزل.", ix_t_go: "افتح مختبر التوكنز", ix_t_demo: "عقد إيجار 40 صفحة، أو البند اللي تسأل عنه بس",
       looking: "جارٍ البحث…", looking_far: "لا شيء هنا بعد. نبحث في GitHub وHugging Face…", none_found: "لم نجد شيئًا هنا ولا في GitHub وHugging Face. جرّب كلمات أخرى.",
+      lo_not_found: "لا يوجد في GitHub مستودع عام بهذا العنوان.", lo_fork: "موجود في GitHub، لكنه نسخة من مستودع آخر. Nextfit يعرض الأصل، فابحث عنه.",
+      lo_archived: "موجود في GitHub، لكن صاحبه أرشفه، لذلك لا يعرضه Nextfit.", lo_language: "موجود في GitHub، لكن وصفه ليس بالإنجليزية ولا بالعربية، لذلك لا يعرضه Nextfit.",
+      lo_lure: "موجود في GitHub، لكن ليس فيه كود ولا رخصة وشبه فارغ، وهكذا تبدو مستودعات التحميل المزيفة، لذلك لا يعرضه Nextfit.",
       none_match: "لا نتائج. جرّب فلترًا آخر.", offline: "تعذّر الوصول إلى Nextfit الآن. حاول بعد دقيقة.", more: "جارٍ تحميل المزيد…",
       back: "رجوع", share: "مشاركة", copy_link: "نسخ الرابط", share_more: "المزيد…", pic_shared: "تم نسخ الرابط. الصقه في منشورك أو كملصق رابط", pic_saved: "حُفظت الصورة ونُسخ الرابط. انشرها من تطبيق {a}", share_text: "{n}: {v} على Nextfit. {r}", li_post: "{n}: {v}\n\n{r}\n\n{w}\n\nالمراجعة كاملة على Nextfit: {u}", li_copied: "نُسخ نص المنشور أيضاً، إن فتح LinkedIn فارغاً", results_for: "نتائج «{q}»", fit_q: "هل يناسبك؟", best_for: "الأنسب لـ", setup: "الإعداد", licence: "الرخصة",
       e_easy: "سهل", e_medium: "متوسط", e_hard: "صعب",
@@ -1106,7 +1112,7 @@ addEventListener("DOMContentLoaded", function () {
   document.addEventListener("click", function (e) { if (e.target.closest(".side-show")) sideHidden(false); });
 
   // ---------- data: the catalog lives on the server; the page asks for one page of it at a time ----------
-  var ov = null, rows = [], total = 0, page = 0, busy = false, sel = null, byId = {}, ask_n = 0, looking = false, polls = 0, pollT = null;
+  var ov = null, rows = [], total = 0, page = 0, busy = false, sel = null, byId = {}, ask_n = 0, looking = false, polls = 0, pollT = null, leftOut = null;
   var state = { topic: "all", source: "all", kind: "all", verdict: "all", use: "all", q: "" };
   (function () { var u = new URLSearchParams(location.search); if (/^[a-z]+$/.test(u.get("topic") || "")) state.topic = u.get("topic"); if (/^[a-z]+$/.test(u.get("use") || "")) state.use = u.get("use"); if (u.get("q")) { state.q = u.get("q").slice(0, 80); document.getElementById("q").value = state.q; } })();  // links from topic pages and search engines
   var SORT = { repo: "Repository", model: "Model", dataset: "Dataset", space: "Space" };
@@ -1265,7 +1271,7 @@ addEventListener("DOMContentLoaded", function () {
       (state.q ? ' <button type="button" class="qchip" id="qclear" title="' + esc(t("clear")) + '">“' + esc(state.q) + '” ' + ic("x") + "</button>" : "");
     var more = rows.length < total;
     $("list").innerHTML = (state.topic === "skills" && !state.q ? t9card() : "") + (rows.length ? rows.map(row).join("") + (more ? '<p class="empty" id="more">' + t("more") + "</p>" : foot())
-        : '<p class="empty">' + (busy ? t("looking") : looking ? t("looking_far") : state.q ? t("none_found") : t("none_match")) + "</p>");
+        : '<p class="empty">' + (busy ? t("looking") : looking ? t("looking_far") : state.q && leftOut === "adult" ? t("blocked") : state.q && leftOut && STR.en["lo_" + leftOut] ? t("lo_" + leftOut) : state.q ? t("none_found") : t("none_match")) + "</p>");
   }
   function query(p) {
     var q = ["page=" + p, "per=40"];
@@ -1280,7 +1286,7 @@ addEventListener("DOMContentLoaded", function () {
   }
   function loadRows(reset) {
     if (catMode()) { if (!reset) return; ++ask_n; busy = false; rows = []; total = 0; return drawCats(); }  // scrolling never redraws the open categories
-    if (reset) { page = 0; rows = []; total = 0; looking = false; toTop($("list-wrap")); }
+    if (reset) { page = 0; rows = []; total = 0; looking = false; leftOut = null; toTop($("list-wrap")); }
     else if (busy || rows.length >= total) return;
     var mine = ++ask_n;
     busy = true;
@@ -1289,7 +1295,7 @@ addEventListener("DOMContentLoaded", function () {
       if (mine !== ask_n) return; // a newer filter or search is on its way
       busy = false;
       remember(d.items); rows = rows.concat(d.items); total = d.total; page += 1;
-      looking = !!d.looking;
+      looking = !!d.looking; leftOut = d.left_out || null;
       clearTimeout(pollT);
       if (looking && polls < 8) {  // the lookup runs on the server: ask again shortly and show what it added
         polls++;
@@ -1308,7 +1314,7 @@ addEventListener("DOMContentLoaded", function () {
     fetch(query(0), { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : Promise.reject(); }).then(function (d) {
       if (mine !== ask_n) return;
       remember(d.items); rows = d.items; total = d.total; page = 1;
-      looking = !!d.looking;
+      looking = !!d.looking; leftOut = d.left_out || null;
       drawRows();
       clearTimeout(pollT);
       if (looking && polls < 8) { polls++; var q0 = state.q; pollT = setTimeout(function () { if (state.q === q0 && mine === ask_n) refreshSearch(); }, 2500); }

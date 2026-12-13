@@ -30,7 +30,9 @@ Every hour Nextfit gathers, without ever dropping anything:
 - **GitHub**: in 60 GitHub topics grouped into twelve (AI, developer tools, web, data, self-hosting, security, 3D and
   media, business apps, automation, productivity, Arabic and language, learning), the rising repos (created in the
   last 30 days) and the proven ones (1,000+ stars, pushed in the last month). Fake "free download" repos, forks,
-  archived repos and descriptions it cannot word are left out.
+  archived repos and descriptions it cannot word are left out. A repo with no code, no licence file and almost nothing
+  in it looks like a fake download, unless it holds files for AI agents at its root (`SKILL.md`, `CLAUDE.md`, `AGENTS.md`,
+  Cursor rules, a `skills/` or `.claude-plugin/` folder): skill and prompt repos are Markdown and nothing else.
 - **Hugging Face**: the trending models, datasets and Spaces, and those most liked this week.
 
 New projects get a **quick card** from their own metadata at once. Then, hottest first, Nextfit reads them (README and
