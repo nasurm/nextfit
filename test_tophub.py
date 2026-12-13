@@ -561,6 +561,15 @@ res = tophub.feed({"q": "https://github.com/show/nothing-here"})
 assert res["items"] == [] and res.get("left_out") == "lure", res
 assert "left_out" not in tophub.feed({"q": "https://github.com/show/never-asked"})
 tophub.start_lookup = _sl
+asked_for = []
+tophub.start_lookup = lambda q, addr: asked_for.append(q)
+for i in range(25):  # plenty of projects share the words "show" and "skills"
+    tophub.upsert(tophub.gh_row(gh_api(f"skills-{i}", desc="Skills to show"), "skills", "proven"), tophub.iso(tophub.now()))
+tophub.feed({"q": "show/big-skills"})
+assert asked_for == ["https://github.com/show/big-skills"], asked_for  # the repo it names is still fetched
+asked_for.clear(); tophub.feed({"q": "show skills"})
+assert asked_for == []  # plain words with 20+ matches: no lookup
+tophub.start_lookup = _sl
 stub({"repos/show/missing": 404})
 assert tophub.lookup_named("gh", "show/missing", tophub.iso(tophub.now())) == 0 and tophub._left_out["gh:show/missing"] == "not_found"
 # plain words with a slash stay a word search, and the map's small counts never look further

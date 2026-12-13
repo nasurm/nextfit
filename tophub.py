@@ -2672,6 +2672,8 @@ def feed(params, addr="?"):
         looking = None
         if len(ids) < 20 and page == 0 and not small:  # not much in the catalog: look further on GitHub and Hugging Face, in the background
             looking = start_lookup(q, addr)
+        elif named and named[1] == "gh" and page == 0 and not small:  # "owner/repo" the catalog lacks: fetch that repo, however
+            looking = start_lookup("https://github.com/" + named[2], addr)  # many other projects share its words
         extra = {"looking": bool(looking and looking["state"] == "running"), "looked_up": looking["added"] if looking and looking["state"] == "done" else 0}
         if not ids:
             return {"items": [], "total": 0, "page": page, **extra}
