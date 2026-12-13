@@ -542,6 +542,36 @@ g = tophub.db().execute("SELECT topic, priority FROM items WHERE id='gh:show/SEO
 assert tuple(g) == ("skills", 1), tuple(g)
 assert tophub.feed({"q": "https://github.com/show/SEO-SKILL"})["items"][0]["name"] == "show/SEO-SKILL"
 tophub.gh_readme = _readme
+# a repo of Markdown for AI agents (a CLAUDE.md, skills) has no code, no licence file and little in it, like a fake download:
+# its agent files tell them apart; a link to one that is still left out says why, not "nothing on GitHub"
+kp = gh_api("karpathy-skills", desc="A single CLAUDE.md file to improve Claude Code behavior", lang=None, lic=None, size=20, stars=235000)
+assert tophub.lure(kp) and not tophub.lure(kp | {"language": "Python"})  # without look, the old rule stands
+stub({"repos/show/karpathy-skills": kp, "raw.githubusercontent.com/show/karpathy-skills/HEAD/CLAUDE.md": {}, "SKILL.md": 404,
+      "raw.githubusercontent.com/show/karpathy-skills": 404})
+assert tophub.agent_files("show/karpathy-skills") and not tophub.lure(kp, look=True)
+assert tophub.lookup_named("gh", "show/karpathy-skills", tophub.iso(tophub.now())) == 1
+assert tophub.feed({"q": "https://github.com/show/karpathy-skills"})["items"][0]["name"] == "show/karpathy-skills"
+empty = gh_api("nothing-here", desc="Tableau desktop for teams", lang=None, lic=None, size=4)
+stub({"repos/show/nothing-here": empty, "raw.githubusercontent.com": 404})
+assert tophub.left_out(empty, named=True) == "lure" and tophub.lookup_named("gh", "show/nothing-here", tophub.iso(tophub.now())) == 0
+assert tophub.left_out(gh_api("f", fork=True)) == "fork" and tophub.left_out(gh_api("a", archived=True)) == "archived"
+assert tophub.left_out(gh_api("tiny", stars=2)) == "few_stars" and tophub.left_out(gh_api("tiny", stars=2), named=True) == ""
+_sl, tophub.start_lookup = tophub.start_lookup, lambda q, addr: {"state": "done", "added": 0, "at": 0}  # the lookup above, done
+res = tophub.feed({"q": "https://github.com/show/nothing-here"})
+assert res["items"] == [] and res.get("left_out") == "lure", res
+assert "left_out" not in tophub.feed({"q": "https://github.com/show/never-asked"})
+tophub.start_lookup = _sl
+asked_for = []
+tophub.start_lookup = lambda q, addr: asked_for.append(q)
+for i in range(25):  # plenty of projects share the words "show" and "skills"
+    tophub.upsert(tophub.gh_row(gh_api(f"skills-{i}", desc="Skills to show"), "skills", "proven"), tophub.iso(tophub.now()))
+tophub.feed({"q": "show/big-skills"})
+assert asked_for == ["https://github.com/show/big-skills"], asked_for  # the repo it names is still fetched
+asked_for.clear(); tophub.feed({"q": "show skills"})
+assert asked_for == []  # plain words with 20+ matches: no lookup
+tophub.start_lookup = _sl
+stub({"repos/show/missing": 404})
+assert tophub.lookup_named("gh", "show/missing", tophub.iso(tophub.now())) == 0 and tophub._left_out["gh:show/missing"] == "not_found"
 # plain words with a slash stay a word search, and the map's small counts never look further
 calls.clear()
 stub({})
