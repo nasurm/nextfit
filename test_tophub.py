@@ -502,7 +502,9 @@ assert tophub.gh_repo_of("http://www.github.com/a-b/c.js.git#readme") == "a-b/c.
 assert tophub.gh_repo_of("https://github.com/topics/llm") is None and tophub.gh_repo_of("https://gitlab.com/a/b") is None
 assert tophub.gh_repo_of("https://github.com/someone") is None and tophub.gh_repo_of(None) is None
 def gh_api(name, **kw):
-    return repo(name, owner="show", desc=kw.pop("desc", "A neat tool for teams"), stargazers_count=kw.pop("stars", 80), **kw)
+    # created ten days ago so "good" stays rising whatever day the test runs (a fixed date aged past 45 days)
+    return repo(name, owner="show", desc=kw.pop("desc", "A neat tool for teams"), stargazers_count=kw.pop("stars", 80),
+                created_at=tophub.iso(tophub.now() - timedelta(days=10)), **kw)
 stub({"search_by_date": {"hits": [{"url": "https://github.com/show/good"}, {"url": "https://example.com/x"}, {"url": "https://github.com/show/forked"},
                                   {"url": "https://github.com/show/good/tree/main"}, {"url": "https://github.com/show/gone"},
                                   {"url": "https://github.com/show/naughty"}, {"url": "https://github.com/show/tiny"}]},
