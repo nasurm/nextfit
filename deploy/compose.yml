@@ -6,7 +6,7 @@
 # It words its cards with the shared model gateway on the `ai-shared` network when it has the gateway's key, or else
 # with Gemini's free tier when it has a Gemini key.
 # Values come from deploy/.env, which deploy.sh writes on the server (never in Git).
-name: tophub
+name: nextfit
 
 services:
   tophub:
@@ -91,8 +91,9 @@ services:
     cpus: 1.0
 
 volumes:
-  data: {}
-  models: {}  # the model file (about 640 MB), downloaded once
+  # Named before the stack was renamed from tophub; pinned so the data stays where it is.
+  data: { name: tophub_data }
+  models: { name: tophub_models }  # the model file (about 640 MB), downloaded once
 
 networks:
   ai-shared:
