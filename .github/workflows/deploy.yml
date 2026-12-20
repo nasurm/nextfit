@@ -52,7 +52,7 @@ jobs:
       - name: Upload deploy files
         run: |
           DEST="${{ secrets.OCI_USER }}@${{ secrets.OCI_HOST }}"
-          DIR="/opt/apps/tophub/production"
+          DIR="/opt/apps/nextfit/production"
           SSH="ssh -i $HOME/.ssh/id_deploy"
           $SSH "$DEST" "mkdir -p $DIR/src 2>/dev/null || { sudo -n mkdir -p $DIR/src && sudo -n chown -R \$(id -un) $DIR; }"
           rsync -az --delete --exclude .git --exclude 'deploy/.env' --exclude data --exclude '*.key' --exclude '*.pem' \
@@ -77,4 +77,4 @@ jobs:
           # The keys travel on stdin, one per line, so they never show in the server's process list or shell history.
           KEYS="HUB_KEY LLM_GATEWAY_KEY TOPHUB_GITHUB_TOKEN RESEND_API_KEY EMAIL_FROM EMAIL_REPLY_TO GMAIL_USER GMAIL_APP_PASSWORD NEXTFIT_ADMIN_EMAILS NEXTFIT_ADMIN_TOTP_SECRET BENCHLM_API_KEY"
           for k in $KEYS; do printf '%s\n' "${!k}"; done | ssh -i ~/.ssh/id_deploy "${{ secrets.OCI_USER }}@${{ secrets.OCI_HOST }}" \
-            "for k in $KEYS; do IFS= read -r \$k || true; export \$k; done; PORT=$PORT bash /opt/apps/tophub/production/src/deploy/deploy.sh"
+            "for k in $KEYS; do IFS= read -r \$k || true; export \$k; done; PORT=$PORT bash /opt/apps/nextfit/production/src/deploy/deploy.sh"

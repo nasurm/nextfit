@@ -36,7 +36,7 @@ jobs:
         run: |
           ssh -i ~/.ssh/id_deploy "${{ secrets.OCI_USER }}@${{ secrets.OCI_HOST }}" bash -s -- "${{ inputs.task }}" <<'EOF'
           set -euo pipefail
-          cd /opt/apps/tophub/production/src/deploy
+          cd /opt/apps/nextfit/production/src/deploy
           if ! docker info >/dev/null 2>&1; then docker() { sudo -n "$(command -v docker)" "$@"; }; fi
           docker compose exec -T tophub python -u /app/tophub.py "$1"
           EOF

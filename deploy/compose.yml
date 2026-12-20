@@ -6,7 +6,7 @@
 # It words its cards only through the AI hub (nasurm/ai-hub), with Scout's own hub key; without it, cards use the
 # projects' own words.
 # Values come from deploy/.env, which deploy.sh writes on the server (never in Git).
-name: tophub
+name: nextfit
 
 services:
   tophub:
@@ -68,7 +68,7 @@ services:
       retries: 3
     # Small and capped: it works a few minutes an hour (the catalog is a SQLite file in the data volume). Search by
     # meaning compares the question with every project's vector here, so a little more CPU than before.
-    mem_limit: 256m
+    mem_limit: 512m # 256m was killed for memory on 2026-12-19
     cpus: 0.5
 
   # Meaning: Qwen3-Embedding-0.6B on the CPU (llama.cpp). Gives each new project its vector every hour and each search
@@ -85,12 +85,13 @@ services:
     networks:
       default: {}
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 1536m
+    mem_limit: 2g # sat at 1.44 of 1.5 GiB
     cpus: 1.0
 
 volumes:
-  data: {}
-  models: {}  # the model file (about 640 MB), downloaded once
+  # Named before the stack was renamed from tophub; pinned so the data stays where it is.
+  data: { name: tophub_data }
+  models: { name: tophub_models }  # the model file (about 640 MB), downloaded once
 
 networks:
   ai-shared:

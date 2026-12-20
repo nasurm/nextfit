@@ -3,7 +3,7 @@
 Nextfit now lives at **https://nextfit.dev**. The app runs where it always did (one container on the OCI server,
 `145.241.152.130`, behind Caddy in oci-edge). Cloudflare only holds the DNS.
 
-`nextfit.nassirmajed.sa`, `scout.nassirmajed.sa`, `tophub.nassirmajed.sa` and `www.nextfit.dev` all send a permanent
+`nextfit.nassirmajed.sa` and `www.nextfit.dev` both send a permanent
 redirect (301) to the same path on `https://nextfit.dev`, so old links, bookmarks and old briefing emails keep working.
 
 ## 1. DNS records (Cloudflare → nextfit.dev → DNS → Records → Add record)

@@ -2,7 +2,7 @@
 # Runs on the server (called by the GitHub Actions deploy job). Starts Nextfit and health-checks it.
 # Touches only this stack: its own folder, container, volume and port.
 set -euo pipefail
-ROOT="/opt/apps/tophub/production"
+ROOT="/opt/apps/nextfit/production"
 cd "$ROOT/src/deploy"
 
 if ! docker info >/dev/null 2>&1; then docker() { sudo -n "$(command -v docker)" "$@"; }; fi
@@ -26,15 +26,6 @@ elif [ -n "${GMAIL_USER:-}" ] && [ -n "${GMAIL_APP_PASSWORD:-}" ]; then echo "Br
 else echo "No email sender: sign-in is closed and due briefings are held in the outbox."; fi
 if [ -n "${HUB_KEY:-${LLM_GATEWAY_KEY:-}}" ]; then echo "Cards worded through the AI hub."
 else echo "No hub key: the shelf words its cards from GitHub's descriptions."; fi
-
-# Once, from the name Scout: stop the old stack (it holds the port) and copy its catalog into the new volume. The old
-# volume and /opt/apps/scout stay as they were, as a backup, until removed by hand.
-if docker volume inspect scout_data >/dev/null 2>&1 && ! docker volume inspect tophub_data >/dev/null 2>&1; then
-  docker compose -p scout down --remove-orphans || true
-  docker volume create --label com.docker.compose.project=tophub --label com.docker.compose.volume=data tophub_data >/dev/null
-  docker run --rm -v scout_data:/from:ro -v tophub_data:/to python:3.13-alpine cp -a /from/. /to/
-  echo "Moved the catalog from scout_data to tophub_data."
-fi
 
 docker network inspect ai-shared >/dev/null 2>&1 || docker network create ai-shared >/dev/null
 
