@@ -1025,6 +1025,31 @@ _st, _loc, _ = _get("/p/" + _pid.upper().replace("GH:", "gh:"))
 assert _pid.upper().replace("GH:", "gh:") == _pid or (_st == 301 and _loc == f"{tophub.SITE}/p/{_pid}"), (_st, _loc)
 _st, _loc, _ = _get("/p/" + _pid + "/")
 assert _st == 301 and _loc == f"{tophub.SITE}/p/{_pid}", (_st, _loc)
+# Nextfit's take (writeups.py): facts only Nextfit holds, an answer that strays is turned away, hidden until switched on
+import writeups as _wu
+_it = tophub.item(_pid)
+_f = tophub.writeup_facts(_it)
+assert "ours" not in _f and "projects" not in _f and _f["name"] == _it["name"]
+_good = {"summary": "A tool for teams.", "pick_if": ["You want it small."], "skip_if": ["You need support."], "compare": "", "health": ""}
+assert _wu.check(_f, _good) == [], _wu.check(_f, _good)
+assert any("numbers not in the facts" in b for b in _wu.check(_f, {**_good, "summary": "Used by 987654 teams."}))
+assert any("link" in b for b in _wu.check(_f, {**_good, "summary": "See https://example.com now."}))
+assert _wu.check(_f, {**_good, "pick_if": []}) and _wu.check(_f, {"summary": "x"})
+assert _wu.parse('```json\n{"summary": "a"}\n```') == {"summary": "a"}
+_res = tophub.import_writeups([json.dumps({"id": _pid, "writeup": _good, "model": "test"}),
+                               json.dumps({"id": _pid, "writeup": {**_good, "summary": "Has 987654 users."}}),
+                               json.dumps({"id": "gh:nobody/never-was", "writeup": _good})])
+assert _res["kept"] == 1 and _res["skipped"] == 2, _res
+_st, _, _body = _get("/p/" + _pid)
+assert _st == 200 and "Nextfit's take" not in _body  # hidden until the owner turns them on
+_st, _, _body = _get("/p/" + _pid + "?preview=1")
+assert "Nextfit's take" in _body and "A tool for teams." in _body and 'content="noindex"' in _body
+_st, _, _body = _get("/writeups")
+assert _st == 200 and "noindex" in _body and "?preview=1" in _body
+tophub.meta("writeups_live", "1")
+_st, _, _body = _get("/p/" + _pid)
+assert "Nextfit's take" in _body and 'content="noindex"' not in _body
+tophub.meta("writeups_live", "0")
 _st, _, _body = _get("/p/gh:nobody/never-was")
 assert _st == 404 and "noindex" in _body and "/search?q=nobody%20never-was" in _body
 tophub.drop(_pid); tophub.db().commit()
