@@ -1031,6 +1031,15 @@ tophub.drop(_pid); tophub.db().commit()
 _st, _, _body = _get("/p/" + _pid)
 assert _st == 410 and "no longer on Nextfit" in _body
 assert tophub.was_dropped(_pid) and not tophub.was_dropped("gh:nobody/never-was")
+# About, Contact and Privacy: their own pages, linked at the foot of every page the server draws (not twice)
+_st, _, _body = _get("/about")
+assert _st == 200 and "How a review is made" in _body and "No person reviews them" in _body and _body.count('class="site-links"') == 1
+_st, _, _body = _get("/contact")
+assert _st == 200 and "nassirmajed.sa" in _body and 'class="site-links"' in _body
+_st, _, _body = _get("/p/gh:nobody/never-was")
+assert 'href="' + tophub.SITE + '/about"' in _body and 'href="' + tophub.SITE + '/contact"' in _body
+_st, _, _body = _get("/sitemap.xml")
+assert "/about</loc>" in _body and "/contact</loc>" in _body
 # Google's other fetchers (AdSense, Ads, Search Console's live test) get the real page, not the AI-assistant one
 for _ua in ("Mediapartners-Google", "AdsBot-Google (+http://www.google.com/adsbot.html)",
             "Mozilla/5.0 (compatible; Google-InspectionTool/1.0;)", "Mozilla/5.0 (compatible; GoogleOther)"):
