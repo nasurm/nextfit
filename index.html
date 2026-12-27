@@ -866,7 +866,7 @@ addEventListener("DOMContentLoaded", function () {
       c_high: "High confidence", c_medium: "Medium confidence", c_low: "Low confidence", how_sure: "confidence",
       quick: "Quick card, review coming", clear: "Clear the search",
       tested: "Tested", t_by: "Tested by Nextfit", t_ok: "Tested", t_partly: "Tested: a catch", t_failed: "Tested: did not run",
-      foot: "That's everything here.", how: "How Nextfit judges", rss: "RSS: every new review (not your briefing)", rss_short: "RSS of all reviews", open_data: "Open data", privacy: "Privacy", code_src: "Source code (MIT)", t9: "Top 10", t9_card: "<b>Use Claude a lot?</b> The 10 best skills, rated out of 10 with an example of each at work.", t9_go: "Top 10", lab_p: "Prompt lab · 2 min", tok_p: "Token lab · 2 min", lab_x: "Hide these tabs", lab_open: "AI labs: better answers, fewer tokens",
+      foot: "That's everything here.", how: "How Nextfit judges", rss: "RSS: every new review (not your briefing)", rss_short: "RSS of all reviews", open_data: "Open data", about: "About", contact: "Contact", privacy: "Privacy", code_src: "Source code (MIT)", t9: "Top 10", t9_card: "<b>Use Claude a lot?</b> The 10 best skills, rated out of 10 with an example of each at work.", t9_go: "Top 10", lab_p: "Prompt lab · 2 min", tok_p: "Token lab · 2 min", lab_x: "Hide these tabs", lab_open: "AI labs: better answers, fewer tokens",
       ix_t0: "Prompts", ix_t1: "Tokens", ix_p_h: "Make AI understand you the first time", ix_p_p: "Better answers. Less back and forth.", ix_p_go: "Open the Prompt lab",
       ix_g1: "Result", ix_g2: "Context", ix_g3: "Example", ix_g4: "Research", ix_g5: "Ask me",
       ix_t_h: "Same results. Fewer tokens.", ix_t_p: "Chat limits that last longer. API bills that shrink.", ix_t_go: "Open the Token lab", ix_t_demo: "A 40-page lease, or just the section you're asking about",
@@ -920,7 +920,7 @@ addEventListener("DOMContentLoaded", function () {
       c_high: "ثقة عالية", c_medium: "ثقة متوسطة", c_low: "ثقة منخفضة", how_sure: "الثقة",
       quick: "بطاقة سريعة، المراجعة قادمة", clear: "امسح البحث",
       tested: "مختبَرة", t_by: "اختبره Nextfit", t_ok: "مختبَر", t_partly: "مختبَر: فيه ملاحظة", t_failed: "مختبَر: لم يعمل",
-      foot: "هذا كل شيء هنا.", how: "كيف يحكم Nextfit", rss: "RSS: كل المراجعات الجديدة (غير نشرتك)", rss_short: "RSS لكل المراجعات", open_data: "بيانات مفتوحة", privacy: "الخصوصية", code_src: "الكود المصدري (MIT)", t9: "أفضل 10", t9_card: "<b>تستخدم Claude كثيرًا؟</b> أفضل 10 مهارات، مقيّمة من 10 مع مثال لكل واحدة وهي تشتغل.", t9_go: "أفضل 10", lab_p: "مختبر الطلبات · دقيقتان", tok_p: "مختبر التوكنز · دقيقتان", lab_x: "أخفِ هذي التبويبات", lab_open: "مختبرات الذكاء الاصطناعي: إجابات أفضل وتوكنز أقل",
+      foot: "هذا كل شيء هنا.", how: "كيف يحكم Nextfit", rss: "RSS: كل المراجعات الجديدة (غير نشرتك)", rss_short: "RSS لكل المراجعات", open_data: "بيانات مفتوحة", about: "عن Nextfit", contact: "تواصل", privacy: "الخصوصية", code_src: "الكود المصدري (MIT)", t9: "أفضل 10", t9_card: "<b>تستخدم Claude كثيرًا؟</b> أفضل 10 مهارات، مقيّمة من 10 مع مثال لكل واحدة وهي تشتغل.", t9_go: "أفضل 10", lab_p: "مختبر الطلبات · دقيقتان", tok_p: "مختبر التوكنز · دقيقتان", lab_x: "أخفِ هذي التبويبات", lab_open: "مختبرات الذكاء الاصطناعي: إجابات أفضل وتوكنز أقل",
       ix_t0: "الطلبات", ix_t1: "التوكنز", ix_p_h: "اسأل الذكاء الاصطناعي يفهمك من أول مرة", ix_p_p: "إجابات أفضل، وأخذ وعطا أقل.", ix_p_go: "افتح مختبر الطلبات",
       ix_g1: "النتيجة", ix_g2: "السياق", ix_g3: "المثال", ix_g4: "البحث", ix_g5: "اسألني",
       ix_t_h: "نفس النتيجة، بتوكنز أقل", ix_t_p: "حدود المحادثة تطول، وفاتورة الـ API تنزل.", ix_t_go: "افتح مختبر التوكنز", ix_t_demo: "عقد إيجار 40 صفحة، أو البند اللي تسأل عنه بس",
@@ -1217,7 +1217,7 @@ addEventListener("DOMContentLoaded", function () {
   var SPARK = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c.5 4.6 2.9 7.5 10 10-7.1 2.5-9.5 5.4-10 10-.5-4.6-2.9-7.5-10-10 7.1-2.5 9.5-5.4 10-10Z" /></svg>';
   function t9badge() { return '<a class="t9" href="/skills" title="' + esc(t("t9_go")) + '">' + SPARK + esc(t("t9")) + "</a>"; }
   function t9card() { return '<a class="t9card" href="/skills">' + SPARK + "<span>" + t("t9_card") + '</span><em>' + esc(t("t9_go")) + ' <i>→</i></em></a>'; }
-  function foot() { return '<p class="foot">' + t("foot") + ' <a href="#" data-how>' + t("how") + '</a> · <a href="feed.xml">' + t("rss_short") + '</a> · <a href="api/feed">' + t("open_data") + '</a> · <a href="/privacy">' + t("privacy") + '</a> · <a href="https://github.com/nasurm/scout" rel="noopener">' + t("code_src") + "</a></p>"; }
+  function foot() { return '<p class="foot">' + t("foot") + ' <a href="#" data-how>' + t("how") + '</a> · <a href="feed.xml">' + t("rss_short") + '</a> · <a href="api/feed">' + t("open_data") + '</a> · <a href="/about">' + t("about") + '</a> · <a href="/contact">' + t("contact") + '</a> · <a href="/privacy">' + t("privacy") + '</a> · <a href="https://github.com/nasurm/nextfit" rel="noopener">' + t("code_src") + "</a></p>"; }
   function focusMode() {
     // anything narrowing the list (a search, a topic, a filter) gives the results the room
     var narrowed = !!state.q || state.topic !== "all" || state.source !== "all" || state.kind !== "all" || state.verdict !== "all" || state.use !== "all";

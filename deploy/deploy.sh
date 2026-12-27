@@ -10,6 +10,13 @@ if ! docker info >/dev/null 2>&1; then docker() { sudo -n "$(command -v docker)"
 # The keys arrive from the HUB_KEY (or older LLM_GATEWAY_KEY) and TOPHUB_GITHUB_TOKEN GitHub secrets. Either secret holds
 # Scout's own AI hub key; with none the cards use the projects' own words; with no GitHub token, GitHub is searched
 # three times slower.
+# KEEP_ENV=1 (a deploy from the owner's PC, which has none of those secrets): keep the .env already here, untouched.
+# It must exist: writing one from an empty environment would drop every key.
+if [ "${KEEP_ENV:-}" = "1" ]; then
+  [ -s .env ] || { echo "KEEP_ENV=1 but there is no .env in $PWD: stopping, nothing changed." >&2; exit 1; }
+  export PORT="$(grep -m1 '^PORT=' .env | cut -d= -f2)"; export PORT="${PORT:-8091}"
+  echo "Keeping the server's .env ($(grep -c '=' .env) settings: $(cut -d= -f1 .env | tr '\n' ' '))"
+else
 export PORT="${PORT:-8091}"
 (umask 077 && {
   echo "PORT=$PORT"
@@ -21,13 +28,22 @@ export PORT="${PORT:-8091}"
     [ -z "${!k:-}" ] || echo "$k=${!k}"
   done
 } > .env)
-if [ -n "${RESEND_API_KEY:-}" ] && [ -n "${EMAIL_FROM:-}" ]; then echo "Briefings email through Resend."
-elif [ -n "${GMAIL_USER:-}" ] && [ -n "${GMAIL_APP_PASSWORD:-}" ]; then echo "Briefings email through Gmail."
+fi
+has() { grep -q "^$1=." .env; }  # read from .env itself, so both ways of deploying report the same
+if has RESEND_API_KEY && has EMAIL_FROM; then echo "Briefings email through Resend."
+elif has GMAIL_USER && has GMAIL_APP_PASSWORD; then echo "Briefings email through Gmail."
 else echo "No email sender: sign-in is closed and due briefings are held in the outbox."; fi
-if [ -n "${HUB_KEY:-${LLM_GATEWAY_KEY:-}}" ]; then echo "Cards worded through the AI hub."
+if has TOPHUB_LLM_KEY; then echo "Cards worded through the AI hub."
 else echo "No hub key: the shelf words its cards from GitHub's descriptions."; fi
 
 docker network inspect ai-shared >/dev/null 2>&1 || docker network create ai-shared >/dev/null
+
+# Once, from the name tophub: its containers hold the port. Stopped, never with -v: the data volumes are pinned by name
+# in compose.yml, so the nextfit stack opens the same catalog.
+if [ -n "$(docker ps -q --filter label=com.docker.compose.project=tophub)" ]; then
+  docker compose -p tophub down --remove-orphans
+  echo "Stopped the old tophub stack (its data stays in tophub_data)."
+fi
 
 docker compose pull -q
 docker compose up -d --remove-orphans --force-recreate
