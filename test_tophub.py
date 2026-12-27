@@ -1095,6 +1095,7 @@ assert tophub.was_dropped(_pid) and not tophub.was_dropped("gh:nobody/never-was"
 # About, Contact and Privacy: their own pages, linked at the foot of every page the server draws (not twice)
 _st, _, _body = _get("/about")
 assert _st == 200 and "How a review is made" in _body and "No person reviews them" in _body and _body.count('class="site-links"') == 1
+assert _body.index('class="site-links"') < _body.index("</main>")  # inside the page's margins
 _st, _, _body = _get("/contact")
 assert _st == 200 and "nassirmajed.sa" in _body and 'class="site-links"' in _body
 _st, _, _body = _get("/p/gh:nobody/never-was")
@@ -1112,6 +1113,54 @@ _c = http.client.HTTPConnection("127.0.0.1", _srv.server_address[1], timeout=20)
 _c.request("GET", "/mcp", headers={"Accept": "text/event-stream"})
 _r = _c.getresponse(); _r.read(); _c.close()
 assert _r.status == 405 and _r.getheader("Allow") == "POST"
+# no family bar (Zadia, Lab) on Nextfit's pages: the owner hid it
+for _p in ("/", "/prompts", "/tokens", "/stack", "/skills"):
+    assert "/bar.js" not in _get(_p)[2], _p
+# HEAD: the same status and headers as GET, no body; never runs a link that acts when opened
+for _p, _want in (("/", 200), ("/ads.txt", 200), ("/robots.txt", 200), ("/about", 200), ("/nope", 404), ("/go", 405), ("/unsubscribe", 405)):
+    _c = http.client.HTTPConnection("127.0.0.1", _srv.server_address[1], timeout=20)
+    _c.request("HEAD", _p)
+    _r = _c.getresponse()
+    assert _r.status == _want and _r.read() == b"", (_p, _r.status)
+    assert _want == 405 or int(_r.getheader("Content-Length")) > 0, _p
+    _c.close()
+# only strong project pages go to Google (index and sitemap) and carry ads; the rest stay open to everyone else
+_one = {"tested": None, "worded": True, "verdict": "worth", "confidence": "high", "stars": tophub.STRONG_STARS, "run": ["x"], "health": [1, 2, 3, 4]}
+assert tophub.strong(_one) and tophub.strong({**_one, "verdict": "not", "stars": 0, "tested": {"state": "ok"}})
+for _k, _v in (("worded", False), ("verdict", "maybe"), ("confidence", "medium"), ("stars", tophub.STRONG_STARS - 1), ("run", []), ("health", [1, 2, 3])):
+    assert not tophub.strong({**_one, _k: _v}), _k
+_pid = tophub.db().execute("SELECT id FROM items WHERE worded_at IS NOT NULL ORDER BY id LIMIT 1").fetchone()[0]
+_was, _stars = tophub.strong, tophub.STRONG_STARS
+try:
+    tophub.db().execute("UPDATE items SET verdict='worth' WHERE id=?", (_pid,)); tophub.db().commit()
+    tophub.STRONG_STARS = 0
+    for _good in (True, False):
+        tophub.strong = lambda it: _good
+        _page, _map = _get("/p/" + urllib.parse.quote(_pid, safe=":/"))[2], _get("/sitemap.xml")[2]
+        assert ("adsbygoogle" in _page) == _good and ('name="googlebot" content="noindex, follow"' in _page) != _good
+        assert (f"/p/{_pid}</loc>" in _map) == _good and "/t/ai</loc>" in _map
+        assert 'name="robots"' not in _page  # Bing and the AI assistants' search engines keep every page
+finally:
+    tophub.strong, tophub.STRONG_STARS = _was, _stars
+# one address a page: a slash too many, capitals or a topic without its /t are sent to it, with their query
+for _p, _want in (("/t/ai/", "/t/ai"), ("/t/AI", "/t/ai"), ("/ai?x=1", "/t/ai?x=1"), ("/privacy/", "/privacy"), ("/About/", "/about"), ("/U/Data", "/u/data")):
+    assert _get(_p)[:2] == (301, tophub.SITE + _want), _p
+for _p, _want in (("/", 200), ("/t/ai", 200), ("/skills", 200), ("/mcp/", 200), ("/t/nope", 404), ("//evil.example/", 404)):
+    assert _get(_p)[:2] == (_want, None), _p
+# MCP: a project the catalog lacks is never answered with another one, and a bad argument says what is wrong
+_feed, tophub.feed = tophub.feed, lambda params, addr="?": {"items": [{"id": _pid, "name": tophub.item(_pid)["name"]}]}
+try:
+    for _q in ("gh:nobody/none-xyz", "nobody/none-xyz", "hf:nobody/none", "https://github.com/nobody/none-xyz", "zzqqxx"):
+        assert call("get_project", {"project": _q})["structuredContent"] == {"found": False}, _q
+    assert call("get_project", {"project": _pid.split("/")[-1]})["structuredContent"]["id"] == _pid  # plain words still open it
+finally:
+    tophub.feed = _feed
+assert call("get_project", {"project": _pid.upper()})["structuredContent"]["id"] == _pid
+for _n, _a, _say in (("search_projects", {"limit": "abc"}, "limit must be a whole number"), ("search_projects", {"topic": "bogus"}, "topic must be one of: ai"),
+                     ("get_project", {}, "project is required"), ("get_project", {"project": 5}, "project must be text")):
+    _r = call(_n, _a)
+    assert _r["isError"] and _say in _r["content"][0]["text"], (_n, _a)
+assert not call("search_projects", {"limit": "3", "topic": ""})["isError"]  # clients that send "3" or an empty field still work
 _srv.shutdown()
 print("ok")
 

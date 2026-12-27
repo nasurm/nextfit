@@ -2876,13 +2876,13 @@ _meant = {}
 
 # ---------- pages that search engines can read, a sitemap and a feed ----------
 
-def brand_tags(url, kind="website", image=None, alt=None):
+def brand_tags(url, kind="website", image=None, alt=None, ads=True):
     """Nextfit's identity wherever a link is shared (WhatsApp, iMessage, X, LinkedIn) and in the browser tab. A project's
     page passes its own card as the image."""
     return (f'<meta property="og:site_name" content="Nextfit"><meta property="og:type" content="{kind}"><meta property="og:url" content="{url}">'
             f'<meta property="og:image" content="{html.escape(image or SITE + "/brand/og.png")}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">'
             f'<meta property="og:image:alt" content="{html.escape(alt or "Nextfit: the next thing that fits")}"><meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#0F141D">'
-            f'<link rel="icon" type="image/png" sizes="32x32" href="/brand/icon-32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">' + adsense_tag())
+            f'<link rel="icon" type="image/png" sizes="32x32" href="/brand/icon-32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">' + (adsense_tag() if ads else ""))
 
 
 VERDICT_COLOUR = {"worth": "#3FCF8E", "maybe": "#F2B544", "not": "#F26D6D"}
@@ -2971,6 +2971,19 @@ def writeups_preview_page():
 <h1>Write-ups to read</h1><p>{len(rows)} projects have one. They are {state}.</p><ol>{lis}</ol></body></html>"""
 
 
+# AdSense turned the site down for "low value content" (Dec 2026): thousands of short AI reviews. Only the strongest project
+# pages are offered to Google (its index and the sitemap) and carry ads. The rest stay open to people, AI assistants and
+# other search engines.
+STRONG_STARS = int(os.environ.get("NEXTFIT_STRONG_STARS", "10000"))
+
+
+def strong(it):
+    """A project page with enough behind it: Nextfit ran the project, or it is a well-known one rated Worth it with high
+    confidence, commands to try it and at least four health facts."""
+    return bool(it["tested"]) or (it["worded"] and it["verdict"] == "worth" and it["confidence"] == "high" and it["stars"] >= STRONG_STARS
+                                  and bool(it["run"]) and len(it["health"]) >= 4)
+
+
 def project_page(it, preview=False):
     """A project's own page for search engines and shared links, in Nextfit's look; people are sent on to the app."""
     e = html.escape
@@ -2980,6 +2993,7 @@ def project_page(it, preview=False):
     run = "\n".join(it["run"])
     q = lambda x: urllib.parse.quote(x, safe="")
     page = f"{SITE}/p/{it['id']}"
+    good = strong(it)
     said = f"{it['name']}: {VERDICT_EN[it['verdict']]} on Nextfit. {it['reason']}"
     post = f"{it['name']}: {VERDICT_EN[it['verdict']]}\n\n{it['reason']}\n\n{it['what']}\n\nFull review on Nextfit: {page}"  # LinkedIn's post box
     share = "".join(f'<a href="{e(h)}" target="_blank" rel="noopener noreferrer" title="{SHARE_ICONS[k][0]}" aria-label="{SHARE_ICONS[k][0]}" style="background:{SHARE_ICONS[k][1]}">'
@@ -3002,7 +3016,7 @@ def project_page(it, preview=False):
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{e(title)}</title>{robots}<meta name="description" content="{e(desc[:300])}"><link rel="canonical" href="{SITE}/p/{e(it['id'])}">
 <meta property="og:title" content="{e(f"{it['name']}: {VERDICT_EN[it['verdict']]}. {it['reason']}")}"><meta property="og:description" content="{e(desc[:300])}">
-{brand_tags(f"{SITE}/p/{e(it['id'])}", "article", og_url(it), f"{it['name']}: {VERDICT_EN[it['verdict']]} on Nextfit. {it['reason']}")}
+{brand_tags(f"{SITE}/p/{e(it['id'])}", "article", og_url(it), f"{it['name']}: {VERDICT_EN[it['verdict']]} on Nextfit. {it['reason']}", ads=good and not preview)}{"" if good else '<meta name="googlebot" content="noindex, follow">'}
 <style>body{{font:15px/1.65 Manrope,system-ui,sans-serif;max-width:760px;margin:0 auto;padding:28px 18px 48px;color:#C3CAD6;background:#0F141D}}
 h1,h2,b,dd{{color:#F5F7FA}}h1{{font-size:30px;line-height:1.15;letter-spacing:-.03em;margin:18px 0 8px}}h2{{font-size:16px;margin:28px 0 6px}}
 a{{color:#9DBEFF}}small{{color:#8C96A8}}pre{{background:#090D14;color:#E5E9F2;padding:14px;border-radius:12px;white-space:pre-wrap;font:12.5px/1.6 ui-monospace,monospace}}
@@ -3366,6 +3380,28 @@ def mcp_text(items, head):
     return "\n".join(lines)
 
 
+def mcp_bad_args(name, args):
+    """What is wrong with a tool's arguments, by its own schema, in words the assistant can act on; "" when they are fine."""
+    schema = next(t for t in mcp_tools() if t["name"] == name)["inputSchema"]
+    for k in schema.get("required", []):
+        if args.get(k) in (None, ""):
+            return f"{k} is required."
+    for k, spec in schema["properties"].items():
+        v = args.get(k)
+        if v in (None, ""):
+            continue
+        if spec.get("enum") and v not in spec["enum"]:
+            return f"{k} must be one of: {', '.join(spec['enum'])}."
+        if spec["type"] == "string" and not isinstance(v, str):
+            return f"{k} must be text."
+        if spec["type"] == "integer":
+            try:
+                int(v)
+            except (TypeError, ValueError, OverflowError):
+                return f"{k} must be a whole number."
+    return ""
+
+
 def mcp_call(name, args, addr):
     """A tool's answer: text for the model, the same as data for clients that read it."""
     limit = max(1, min(20, int(args.get("limit") or 8)))
@@ -3383,13 +3419,15 @@ def mcp_call(name, args, addr):
         return {"items": items, "total": res.get("total", len(items))}, mcp_text(items, f"{res.get('total', len(items))} projects match; the best {len(items)}:")
     if name == "get_project":
         q = str(args.get("project") or "").strip()
-        named = named_in(q)
+        named = named_in(re.sub(r"^gh:", "", q, flags=re.I))
         cands = [q] + ([named[0], "hf:" + named[2]] if named else [])
-        it = next((x for x in (item(c) for c in cands if c) if x), None)
+        it = next((x for x in (item(c) or item_nocase(c) for c in cands if c) if x), None)
         if not it:
             res = feed({"q": q, "per": "10"}, "mcp:" + addr) if q else {}
-            if res.get("items"):
-                it = item(res["items"][0]["id"])
+            # plain words ("orca") may open the project so named; one exact project the catalog lacks never becomes another
+            flat = lambda x: re.sub(r"[\W_]+", "", x.lower())
+            if not named and not re.match(r"(?:gh|hf|hfd|hfs):|https?://", q, re.I) and flat(q):
+                it = next((item(x["id"]) for x in res.get("items", []) if flat(q) in flat(x["name"])), None)
         if not it:
             looking = res.get("looking") if q else False
             return {"found": False}, ("Nextfit has not reviewed that project yet." +
@@ -3445,6 +3483,9 @@ def mcp_handle(msg, addr):
         name, args = p.get("name"), p.get("arguments") or {}
         if name not in {t["name"] for t in mcp_tools()} or not isinstance(args, dict):
             return fail(-32602, f"Unknown tool: {name}")
+        wrong = mcp_bad_args(name, args)
+        if wrong:
+            return ok({"content": [{"type": "text", "text": wrong}], "isError": True})
         try:
             data, text = mcp_call(name, args, addr)
             return ok({"content": [{"type": "text", "text": text}], "structuredContent": data, "isError": False})
@@ -3620,7 +3661,7 @@ def with_site_links(page):
     """Adds site_links() before </body>, once. The app's own page (index.html) keeps its own footer."""
     if not isinstance(page, str) or 'class="site-links"' in page or "</body>" not in page:
         return page
-    i = page.rfind("</body>")
+    i = page.rfind("</main>") if "</main>" in page else page.rfind("</body>")  # inside <main>, so it keeps the page's margins
     return page[:i] + site_links() + page[i:]
 
 
@@ -3670,7 +3711,7 @@ of 10 is at most "Maybe". Commands are only ones the project's README really con
 <h2>What Nextfit is not</h2>
 <p>Nextfit doesn't make or sell the projects it reviews, and no project pays for its verdict. Each project belongs to its
 own authors; follow its repo link for the real thing.</p>
-<p><a href="{SITE}/contact">Contact</a> · <a href="{SITE}/privacy">Privacy</a></p>""")
+""")
 
 
 def contact_page():
@@ -3680,7 +3721,7 @@ def contact_page():
 questions, a review you think is wrong, a project you'd like reviewed, or a request to delete your briefing account.</p>
 <p>If you get the weekly briefing, you can also reply to any briefing email.</p>
 <p>To report a bug in the site itself, open an issue on <a href="https://github.com/nasurm/nextfit/issues" rel="noopener">GitHub</a>.</p>
-<p><a href="{SITE}/about">About Nextfit</a> · <a href="{SITE}/privacy">Privacy</a></p>""")
+""")
 
 
 def privacy_page():
@@ -4020,7 +4061,6 @@ LAB_HTML = r"""<!doctype html><html lang="en" dir="ltr" data-theme="dark"><head>
 <meta property="og:title" content="%%TITLE%% · Nextfit"><meta property="og:description" content="%%DESC%%">
 <meta name="twitter:card" content="summary"><meta name="theme-color" content="#0F141D">
 <link rel="icon" type="image/png" sizes="32x32" href="/brand/icon-32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<script src="/bar.js" defer></script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
 <script>(function(){var d=document.documentElement,g=function(k){try{return localStorage.getItem("nextfit-"+k)}catch(e){return null}};
@@ -4074,7 +4114,6 @@ SKILLS_HTML = r"""<!doctype html><html lang="en" dir="ltr" data-theme="dark"><he
 <meta property="og:image" content="%%SITE%%/brand/og-skills.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#0F141D">
 <link rel="icon" type="image/png" sizes="32x32" href="/brand/icon-32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<script src="/bar.js" defer></script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
 %%ADSENSE%%
@@ -4453,7 +4492,7 @@ def llms_txt():
               f"- [Overview]({SITE}/api/overview): topic counts and the projects rising this week.",
               f"- [MCP server]({SITE}/mcp): connect an AI assistant to Nextfit (Streamable HTTP, no key). Tools: search_projects, get_project, list_topics, spotted_early.",
               f"- [Spotted early]({SITE}/early): Worth it projects that kept growing after Nextfit found them, with their star count then and now.",
-              f"- [RSS]({SITE}/feed.xml): the newest reviews.", f"- [Sitemap]({SITE}/sitemap.xml): every reviewed project's page at /p/<id>.", "",
+              f"- [RSS]({SITE}/feed.xml): the newest reviews.", f"- [Sitemap]({SITE}/sitemap.xml): the main pages and the strongest project pages. Every reviewed project has a page at /p/<id>.", "",
               "## Rules", "",
               "- \"Worth it\" only comes from a full review, and only stands with a licence, an update in the last six months, a reasonable setup and medium or high confidence.",
               "- A GitHub repo whose OpenSSF Scorecard security score is below 3 out of 10 is at most \"Maybe\".",
@@ -4544,7 +4583,10 @@ def tested_page():
 
 
 def sitemap():
-    rows =db().execute("SELECT id, worded_at FROM items WHERE worded_at IS NOT NULL ORDER BY score DESC LIMIT 45000").fetchall()
+    ran = list(tested.RESULTS)
+    rows = db().execute(f"""SELECT * FROM items WHERE worded_at IS NOT NULL AND ((verdict='worth' AND stars>=?) OR id IN ({','.join('?' * len(ran))}))
+                            ORDER BY score DESC""", (STRONG_STARS, *ran)).fetchall()
+    rows = [r for r in rows if strong(out_item(r))]
     urls = "".join(f"<url><loc>{SITE}/p/{html.escape(urllib.parse.quote(r['id'], safe=':/'))}</loc><lastmod>{r['worded_at'][:10]}</lastmod></url>" for r in rows)
     topics = "".join(f"<url><loc>{SITE}/t/{t[0]}</loc><changefreq>hourly</changefreq></url>" for t in TOPICS)
     topics += "".join(f"<url><loc>{SITE}/u/{u[0]}</loc><changefreq>hourly</changefreq></url>" for u in USES)
@@ -4595,6 +4637,17 @@ def migrate_old_shelf():
 
 # ---------- the server ----------
 
+PLAIN_PAGES = {"/skills", "/prompts", "/tokens", "/stack", "/tested", "/early", "/about", "/contact", "/privacy"}
+
+
+def tidy_path(path):
+    """The one address of a page typed another way: /about/, /T/AI, /t/ai/ and /ai (a topic without its /t). Anything else as it came."""
+    p = path.rstrip("/").lower()
+    if p in PLAIN_PAGES or (p[:3] == "/t/" and p[3:] in TOPIC) or (p[:3] == "/u/" and p[3:] in USE):
+        return p
+    return f"/t/{p[1:]}" if p[1:] in TOPIC else path
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "tophub"
 
@@ -4615,7 +4668,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", "*")  # open data: anyone may build on it
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
-        self.wfile.write(data)
+        if self.command != "HEAD":
+            self.wfile.write(data)
 
     def redirect(self, url):
         """A permanent move: search engines index the address it points to."""
@@ -4629,6 +4683,9 @@ class Handler(BaseHTTPRequestHandler):
         path, _, qs = self.path.partition("?")
         params = {k: v[0] for k, v in urllib.parse.parse_qs(qs).items()}
         try:
+            home = tidy_path(path)
+            if home != path:
+                return self.redirect(SITE + home + ("?" + qs if qs else ""))
             if newsletter().handles(path):  # accounts, briefings and the admin view: private, never cached
                 return newsletter().get(self, path, params)
             if path == "/search" or (path in ("/", "/index.html") and is_agent(self.headers.get("User-Agent"))):
@@ -4698,7 +4755,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, token_lab_page(), "text/html; charset=utf-8", "public, max-age=900")
             if path in ("/stack", "/stack/"):
                 return self.send(200, stack_lab_page(), "text/html; charset=utf-8", "public, max-age=900")
-            if path == "/bar.js":  # the family bar shared with Zadia, Lab and the portfolio (nasurm/lab bar/bar.js)
+            if path == "/bar.js":  # the family bar shared with Zadia, Lab and the portfolio (nasurm/lab bar/bar.js); Nextfit's own pages no longer load it
                 return self.send(200, _lab_file("bar.js"), "application/javascript; charset=utf-8", "public, max-age=3600")
             if path in ("/skills", "/skills/"):
                 return self.send(200, skills_page(), "text/html; charset=utf-8", "public, max-age=900")
@@ -4745,6 +4802,14 @@ class Handler(BaseHTTPRequestHandler):
             print(f"tophub: {path} failed ({type(e).__name__}: {e})", flush=True)
             return self.send(500, {"error": "failed"})
         self.send(404, {"error": "not found"})
+
+    def do_HEAD(self):  # crawlers and link checkers: the headers a GET would get, without the body
+        if newsletter().handles(self.path.partition("?")[0]):  # sign-in, unsubscribe and click links act when opened: GET only
+            self.send_response(405)
+            self.send_header("Allow", "GET, POST")
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
+        self.do_GET()
 
     def do_OPTIONS(self):  # browsers ask before calling the MCP server from another site
         self.send_response(204)

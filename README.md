@@ -60,7 +60,7 @@ workflow's `rereview` task, and the next hourly cycle saves the new cards.
 **Search** covers the whole catalog (SQLite full-text search). When it finds fewer than five, Nextfit asks GitHub and
 Hugging Face directly, adds what they return and reviews those first (a few lookups a minute per visitor).
 
-Every reviewed project has its own page at `/p/<id>` for search engines, listed in `/sitemap.xml`; `/feed.xml` is an
+Every reviewed project has its own page at `/p/<id>`. Only the strongest (`strong()`: run by Nextfit, or Worth it with high confidence and `NEXTFIT_STRONG_STARS`, 10,000 stars by default) are listed in `/sitemap.xml`, indexed by Google and carry ads; `/feed.xml` is an
 RSS feed of the newest reviews.
 
 - **Share cards**: each project page's link preview is its own 1200×630 card (`/og/<id>.png`) with the name, the
