@@ -3,7 +3,8 @@
 One file, used in three places so they never drift apart:
 - the Kaggle notebook (kaggle/writeups.ipynb) downloads it, builds each project's facts from the public API, asks the
   model with prompt(), and keeps only answers that pass check();
-- the server imports the answers (`tophub.py import-writeups`) and checks them again against its own copy of the facts;
+- the server imports the answers (`tophub.py import-writeups`) and checks them again against the facts the model was
+  given in the batch (kept in each line), so a star count that moved since the run doesn't turn a write-up away;
 - project pages draw them with html_sections().
 
 The model gets no README and no web: only the review Nextfit already wrote, the health numbers it measured, the
@@ -122,11 +123,18 @@ def check(f, out):
     bad = [f"missing {k}" for k in KEYS if k not in out]
     if bad:
         return bad
-    if not isinstance(out["pick_if"], list) or not isinstance(out["skip_if"], list):
-        return ["pick_if and skip_if must be lists"]
+    # types first: a model can answer {"summary": 5} or ["a", 7], and the page draws these as text
+    for k in ("summary", "compare", "health"):
+        if not isinstance(out[k], str):
+            bad.append(f"{k} must be text")
+    for k in ("pick_if", "skip_if"):
+        if not isinstance(out[k], list) or not all(isinstance(x, str) and x.strip() for x in out[k]):
+            bad.append(f"{k} must be a list of text")
+    if bad:
+        return bad
     if not (1 <= len(out["pick_if"]) <= 3 and 1 <= len(out["skip_if"]) <= 3):
         bad.append("pick_if and skip_if need 1 to 3 items each")
-    if not out.get("summary", "").strip():
+    if not out["summary"].strip():
         bad.append("empty summary")
     if out.get("compare") and not f.get("similar_in_catalog"):
         bad.append("compares with nothing it was given")

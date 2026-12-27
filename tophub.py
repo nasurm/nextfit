@@ -254,7 +254,7 @@ CREATE INDEX IF NOT EXISTS items_worded ON items(worded_at, score DESC);
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS vecs (id TEXT PRIMARY KEY, v BLOB);  -- meaning: 256 float32, unit length (see embed_missing)
 CREATE TABLE IF NOT EXISTS gone (id TEXT PRIMARY KEY, at TEXT);  -- projects taken off the catalog: their old pages say 410 Gone
-CREATE TABLE IF NOT EXISTS writeups (id TEXT PRIMARY KEY, body TEXT, model TEXT, version INTEGER, made_at TEXT);  -- Nextfit's take, from a Kaggle batch (writeups.py)
+CREATE TABLE IF NOT EXISTS writeups (id TEXT PRIMARY KEY, body TEXT, model TEXT, version INTEGER, made_at TEXT, facts TEXT);  -- Nextfit's take, from a Kaggle batch (writeups.py), with the facts it was written from
 CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(id UNINDEXED, name, body, tokenize='unicode61 remove_diacritics 2');
 """
 
@@ -267,6 +267,8 @@ def setup():
                           ("tracked_at", "TEXT"), ("tracked_stars", "INTEGER"), ("worth_at", "TEXT")):
             if col not in have:
                 db().execute(f"ALTER TABLE items ADD COLUMN {col} {kind}")
+        if "facts" not in {r["name"] for r in db().execute("PRAGMA table_info(writeups)")}:
+            db().execute("ALTER TABLE writeups ADD COLUMN facts TEXT")
         db().commit()
     migrate_old_shelf()
     purge_adult()
@@ -2893,8 +2895,12 @@ def writeup_facts(it):
 
 
 def writeup_for(it):
-    r = db().execute("SELECT body FROM writeups WHERE id=?", (it["id"],)).fetchone()
-    return json.loads(r["body"]) if r else None
+    """(write-up, the facts it was written from, when it was imported), or None. The page draws the comparison list from
+    those same facts, so its numbers match the text even after stars move."""
+    r = db().execute("SELECT body, facts, made_at FROM writeups WHERE id=?", (it["id"],)).fetchone()
+    if not r:
+        return None
+    return json.loads(r["body"]), (json.loads(r["facts"]) if r["facts"] else writeup_facts(it)), r["made_at"]
 
 
 def writeups_live():
@@ -2903,39 +2909,62 @@ def writeups_live():
 
 
 def import_writeups(lines):
-    """Lines of {"id", "writeup", "model"} from the Kaggle batch. Each is checked again against this server's own facts;
-    one that fails is skipped, never stored."""
+    """Lines of {"id", "writeup", "facts", "model", "version"} from the Kaggle batch. Each is checked again against the
+    facts the model was given in the batch (the line's own "facts", when its name matches the catalog's), so a number
+    that was true at batch time isn't turned away because stars or downloads moved since. A line without facts is
+    checked against this server's own. A line that is broken or fails the check is skipped and reported, never stored,
+    and never stops the rest of the file."""
     import writeups
     kept, skipped = 0, []
-    for line in lines:
+    for n, line in enumerate(lines, 1):
         line = line.strip()
         if not line:
             continue
-        j = json.loads(line)
-        it = item(j.get("id", ""))
-        if not it:
-            skipped.append((j.get("id"), "not in the catalog"))
-            continue
-        bad = writeups.check(writeup_facts(it), j.get("writeup"))
-        if bad:
-            skipped.append((j["id"], "; ".join(bad)))
-            continue
-        with lock:
-            db().execute("INSERT OR REPLACE INTO writeups (id, body, model, version, made_at) VALUES (?,?,?,?,?)",
-                         (j["id"], json.dumps(j["writeup"], ensure_ascii=False), str(j.get("model", ""))[:80],
-                          int(j.get("version") or writeups.VERSION), iso(now())))
-            db().commit()
-        kept += 1
+        try:
+            j = json.loads(line)
+            if not isinstance(j, dict) or not isinstance(j.get("id"), str):
+                skipped.append((f"line {n}", "not a write-up line"))
+                continue
+            it = item(j["id"])
+            if not it:
+                skipped.append((j["id"], "not in the catalog"))
+                continue
+            f = j.get("facts")
+            if not (isinstance(f, dict) and f.get("name") == it["name"]):
+                f = writeup_facts(it)
+            bad = writeups.check(f, j.get("writeup"))
+            if bad:
+                skipped.append((j["id"], "; ".join(bad)))
+                continue
+            writeups.html_sections(j["writeup"], f)  # it must draw, or it never reaches a page
+            with lock:
+                db().execute("INSERT OR REPLACE INTO writeups (id, body, model, version, made_at, facts) VALUES (?,?,?,?,?,?)",
+                             (j["id"], json.dumps(j["writeup"], ensure_ascii=False), str(j.get("model", ""))[:80],
+                              int(j.get("version") or writeups.VERSION), iso(now()), json.dumps(f, ensure_ascii=False)))
+                db().commit()
+            kept += 1
+        except Exception as e:  # one bad line costs that line, not the batch
+            skipped.append((f"line {n}", f"{type(e).__name__}: {e}"[:200]))
     return {"kept": kept, "skipped": len(skipped), "why": skipped[:30]}
 
 
+def owner_reading(h):
+    """Whether this request comes from a signed-in Nextfit admin (NEXTFIT_ADMIN_EMAILS): only they see write-up previews."""
+    try:
+        s = newsletter().session(h)
+        return bool(s and s["email"] in newsletter().admin_emails())
+    except Exception:
+        return False
+
+
 def writeups_preview_page():
-    """/writeups: every project that has a write-up, for the owner to read before they go live. Kept out of search."""
+    """/writeups: every project that has a write-up, for the owner to read before they go live. Only a signed-in admin
+    gets it (anyone else gets Not found), and it is kept out of search."""
     e = html.escape
     rows = db().execute("SELECT w.id, i.name, i.verdict FROM writeups w JOIN items i ON i.id=w.id ORDER BY i.score DESC").fetchall()
     lis = "".join(f'<li><a href="{SITE}/p/{e(urllib.parse.quote(r["id"], safe=":/"))}?preview=1">{e(r["name"])}</a> '
                   f'<small>{VERDICT_EN.get(r["verdict"], "")}</small></li>' for r in rows)
-    state = "live on every project page" if writeups_live() else "hidden: only these preview links show them"
+    state = "live on every project page" if writeups_live() else "hidden: only you see them, through these links, while signed in as an admin"
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Write-ups to read · Nextfit</title><meta name="robots" content="noindex, nofollow">
 <style>body{{font:15px/1.6 system-ui,sans-serif;max-width:760px;margin:0 auto;padding:24px 18px;color:#C3CAD6;background:#0F141D}}a{{color:#9DBEFF}}small{{color:#8C96A8}}</style></head><body>
@@ -2968,7 +2997,7 @@ def project_page(it, preview=False):
     take = ""
     if w:
         import writeups
-        take = writeups.html_sections(w, writeup_facts(it))
+        take = writeups.html_sections(w[0], w[1]) + f"<p><small>Written by AI from Nextfit's data on {e(str(w[2])[:10])}.</small></p>"
     robots = '<meta name="robots" content="noindex">' if preview else ""  # a preview is for the owner, not for search
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{e(title)}</title>{robots}<meta name="description" content="{e(desc[:300])}"><link rel="canonical" href="{SITE}/p/{e(it['id'])}">
@@ -4645,15 +4674,17 @@ class Handler(BaseHTTPRequestHandler):
                 pid = urllib.parse.unquote(path[3:])
                 it = item(pid)
                 if it:
-                    if params.get("preview") == "1":
-                        return self.send(200, project_page(it, preview=True), "text/html; charset=utf-8", "no-store")
+                    if params.get("preview") == "1":  # the owner's preview; anyone else gets the plain page (never cached either way)
+                        return self.send(200, project_page(it, preview=owner_reading(self)), "text/html; charset=utf-8", "no-store")
                     return self.send(200, project_page(it), "text/html; charset=utf-8", "public, max-age=3600")
                 same = item_nocase(pid.rstrip("/"))  # GitHub and Hugging Face names ignore case, and links to them vary
                 if same:
                     return self.redirect(f"{SITE}/p/{urllib.parse.quote(same['id'], safe=':/')}")
                 dropped = was_dropped(pid.rstrip("/"))
                 return self.send(410 if dropped else 404, missing_page(pid.rstrip("/"), dropped), "text/html; charset=utf-8", "public, max-age=3600")
-            if path in ("/writeups", "/writeups/"):
+            if path in ("/writeups", "/writeups/"):  # the owner's reading list: not found for anyone else
+                if not owner_reading(self):
+                    return self.send(404, "Not found", "text/plain; charset=utf-8", "no-store")
                 return self.send(200, writeups_preview_page(), "text/html; charset=utf-8", "no-store")
             if path == "/sitemap.xml":
                 return self.send(200, sitemap(), "application/xml; charset=utf-8", "public, max-age=3600")
