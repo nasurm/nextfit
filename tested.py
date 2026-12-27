@@ -77,6 +77,29 @@ def line(t, item_id):
             if t else "")
 
 
+ASKED = {"sum": "a sum", "fact": "a fact", "json": "JSON", "exact": "an exact reply", "arabic": "an answer in Arabic"}
+
+
+def measured(t):
+    """What the run measured, as a section of the project's own page; "" when it did not get that far."""
+    if not t:
+        return ""
+    rows = []
+    if "speed" in t:
+        rows = [("Speed", f"{t['speed']:.0f} tokens a second on one T4 GPU"), ("GPU memory", f"{t['gpu_gb']:.1f} GB"),
+                ("Download", f"{t['download_gb']:.1f} GB"), ("Loading", f"{t['load_s']:.0f} seconds, transformers {t['library']}"
+                 + (", with the model's own code switched on" if t["own_code"] else ""))]
+        for ok, label in ((True, "Got right"), (False, "Got wrong")):
+            got = [ASKED[k] for k, v in t["answers"].items() if bool(v) == ok]
+            if got:
+                rows.append((label, ", ".join(got)))
+    elif "rows" in t:
+        rows = [("Rows read", f"{t['rows']:,}" + (" (we stopped there)" if t["cut"] else "")), ("Repeated rows", f"{t['repeated']:,}"),
+                ("Empty cells", f"{t['empty']:g}%")]
+    return ("<h2>What we measured</h2><ul>" + "".join(f"<li><b>{a}:</b> {html.escape(str(b))}</li>" for a, b in rows)
+            + f'<li><a href="{html.escape(t["proof"])}">The raw result</a></li></ul>') if rows else ""
+
+
 def page(site, css, items):
     """/tested. items: {id: the catalog's item} for the results it still holds. No ads here: the runs use Kaggle's free
     machines, which are for non-commercial work."""

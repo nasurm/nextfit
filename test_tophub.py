@@ -826,6 +826,9 @@ assert t["hf:o/a"]["state"] == "ok" and t["hf:o/a"]["answers"] == {"sum": False,
 assert t["hf:o/b"]["state"] == "failed" and t["hf:o/b"]["en"] == "Needs a newer library." and t["hf:o/b"]["by_hand"]
 assert "did not run" in tophub.badge_svg({"verdict": "worth", "tested": t["hf:o/b"]}, test=True)
 assert "not tested yet" in tophub.badge_svg({"verdict": "worth"}, test=True)
+_ran = t["hf:o/a"]
+_m = tested.measured(_ran)
+assert "What we measured" in _m and "31 tokens a second" in _m and tested.measured(None) == "" and tested.measured(t["hf:o/b"]) == ""
 page = tophub.tested_page()
 assert "%%" not in page and "adsbygoogle" not in page  # no ads where the Kaggle runs are shown
 # share cards: a real PNG of the right size, and each project's page points at its own
@@ -1081,6 +1084,14 @@ try:
         assert 'name="robots"' not in _page  # Bing and the AI assistants' search engines keep every page
 finally:
     tophub.strong, tophub.STRONG_STARS = _was, _stars
+# a tested project's page is offered to Google with its measurements, and never carries ads
+_real = tophub.item
+tophub.item = lambda i: {**_real(i), "tested": _ran} if i == _pid else _real(i)
+try:
+    _page = _get("/p/" + urllib.parse.quote(_pid, safe=":/"))[2]
+    assert "What we measured" in _page and "adsbygoogle" not in _page and 'name="googlebot"' not in _page
+finally:
+    tophub.item = _real
 # one address a page: a slash too many, capitals or a topic without its /t are sent to it, with their query
 for _p, _want in (("/t/ai/", "/t/ai"), ("/t/AI", "/t/ai"), ("/ai?x=1", "/t/ai?x=1"), ("/privacy/", "/privacy"), ("/About/", "/about"), ("/U/Data", "/u/data")):
     assert _get(_p)[:2] == (301, tophub.SITE + _want), _p
