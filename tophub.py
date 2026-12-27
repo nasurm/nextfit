@@ -26,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import tested  # what Nextfit ran itself: models and datasets (checks/)
+import tested  # what Nextfit ran itself: models, datasets and tools (checks/)
 
 sys.modules.setdefault("tophub", sys.modules[__name__])  # run as a script, this module is still "tophub" to newsletter.py
 
@@ -2973,7 +2973,7 @@ def writeups_preview_page():
 
 # AdSense turned the site down for "low value content" (Dec 2026): thousands of short AI reviews. Only the strongest project
 # pages are offered to Google (its index and the sitemap) and carry ads. The rest stay open to people, AI assistants and
-# other search engines. A tested project's page is offered too but never carries ads: see tested.page.
+# other search engines. A tested project's page is offered too; whether it carries ads: tested.ads.
 STRONG_STARS = int(os.environ.get("NEXTFIT_STRONG_STARS", "10000"))
 
 
@@ -3016,7 +3016,7 @@ def project_page(it, preview=False):
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{e(title)}</title>{robots}<meta name="description" content="{e(desc[:300])}"><link rel="canonical" href="{SITE}/p/{e(it['id'])}">
 <meta property="og:title" content="{e(f"{it['name']}: {VERDICT_EN[it['verdict']]}. {it['reason']}")}"><meta property="og:description" content="{e(desc[:300])}">
-{brand_tags(f"{SITE}/p/{e(it['id'])}", "article", og_url(it), f"{it['name']}: {VERDICT_EN[it['verdict']]} on Nextfit. {it['reason']}", ads=good and not it["tested"] and not preview)}{"" if good else '<meta name="googlebot" content="noindex, follow">'}
+{brand_tags(f"{SITE}/p/{e(it['id'])}", "article", og_url(it), f"{it['name']}: {VERDICT_EN[it['verdict']]} on Nextfit. {it['reason']}", ads=good and tested.ads(it["tested"]) and not preview)}{"" if good else '<meta name="googlebot" content="noindex, follow">'}
 <style>body{{font:15px/1.65 Manrope,system-ui,sans-serif;max-width:760px;margin:0 auto;padding:28px 18px 48px;color:#C3CAD6;background:#0F141D}}
 h1,h2,b,dd{{color:#F5F7FA}}h1{{font-size:30px;line-height:1.15;letter-spacing:-.03em;margin:18px 0 8px}}h2{{font-size:16px;margin:28px 0 6px}}
 a{{color:#9DBEFF}}small{{color:#8C96A8}}pre{{background:#090D14;color:#E5E9F2;padding:14px;border-radius:12px;white-space:pre-wrap;font:12.5px/1.6 ui-monospace,monospace}}

@@ -76,5 +76,14 @@
   "ar": "مدرج كنموذج transformers لكنه لا يُحمَّل عليها. صفحة NVIDIA تشرح vLLM وllama.cpp فقط، ولم نجربهما."},
  "hf:nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-NVFP4": {"state": "failed",
   "en": "Listed as a transformers model, but it does not load there. NVIDIA's page only gives steps for vLLM and llama.cpp, which we did not try.",
-  "ar": "مدرج كنموذج transformers لكنه لا يُحمَّل عليها. صفحة NVIDIA تشرح vLLM وllama.cpp فقط، ولم نجربهما."}
+  "ar": "مدرج كنموذج transformers لكنه لا يُحمَّل عليها. صفحة NVIDIA تشرح vLLM وllama.cpp فقط، ولم نجربهما."},
+ "gh:nicolargo/glances": {"state": "partly",
+  "en": "All three jobs worked with no internet. One catch: exporting to CSV leaves out two readings. We asked for 5 and got 3; asking for 2 gave an empty file.",
+  "ar": "نجحت المهام الثلاث بلا إنترنت. ملاحظة واحدة: التصدير إلى CSV ينقص قراءتين. طلبنا 5 فحصلنا على 3، وعند طلب 2 كان الملف فارغًا."},
+ "gh:duckdb/duckdb": {"state": "partly",
+  "en": "All three jobs worked with no internet: 10 million rows added up on two processor cores. One catch in Python: duckdb.sql(...).fetchone() is gone in version 2.0.1, so code that uses it stops with an error. fetchall() works.",
+  "ar": "نجحت المهام الثلاث بلا إنترنت، ومنها جمع 10 ملايين صف على نواتين فقط. ملاحظة واحدة في Python: لم يعد duckdb.sql(...).fetchone() موجودًا في الإصدار 2.0.1، فالكود الذي يستخدمه يتوقف بخطأ. fetchall() يعمل."},
+ "gh:markedjs/marked": {"state": "ok",
+  "en": "All three jobs worked with no internet. It passes HTML inside Markdown straight through, scripts included, so clean text you did not write yourself.",
+  "ar": "نجحت المهام الثلاث بلا إنترنت. يمرر أي HTML داخل Markdown كما هو، حتى السكربتات، فنظّف النصوص التي لم تكتبها بنفسك."}
 }

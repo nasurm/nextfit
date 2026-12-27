@@ -1,4 +1,4 @@
-"""Tested by Nextfit: models and datasets that were downloaded and run, not only read about.
+"""Tested by Nextfit: models, datasets and tools that were downloaded and run, not only read about.
 
 tested/*.jsonl holds what the checks measured (checks/, one JSON a line, newest last), tested/notes.json what was then
 confirmed by hand: {id: {"state": ok | partly | failed, "en": ..., "ar": ...}}. A note's words win over the automatic
@@ -11,6 +11,10 @@ PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tested.html")
 RAW = "https://github.com/nasurm/scout/blob/main/tested/"
 COLOUR = {"ok": "#3FCF8E", "partly": "#F2B544", "failed": "#F26D6D"}
 BADGE = {"ok": "works", "partly": "works, with a catch", "failed": "did not run"}
+
+
+def mb(n):
+    return f"{n:.0f} MB" if n >= 10 else f"{n:.1f} MB"
 
 
 def words(r):
@@ -28,6 +32,19 @@ def words(r):
         if blank >= 1:
             en, ar = en + f", {blank:.0f}% of cells empty", ar + f"، و{blank:.0f}% من الخانات فارغة"
         return "ok", en + ".", ar + "."
+    if r["sort"] == "tool":
+        if "size_mb" not in r:
+            return "failed", "Did not install in our test.", "لم يُثبَّت في اختبارنا."
+        jobs = r.get("jobs", [])
+        good, n = sum(j["ok"] for j in jobs), len(jobs)
+        did, did_ar = "; ".join(j["en"] for j in jobs if j["ok"]), "؛ ".join(j["ar"] for j in jobs if j["ok"])
+        en = f"Did {f'all {n}' if good == n else f'{good} of our {n}'} jobs with no internet: {did}. {mb(r['size_mb'])} installed." if good else f"{mb(r['size_mb'])} installed, but none of our {n} jobs worked."
+        ar = f"أنجز {good} من {n} مهام بلا إنترنت: {did_ar}. حجمه بعد التثبيت {mb(r['size_mb'])}." if good else f"حجمه بعد التثبيت {mb(r['size_mb'])}، لكن لم تنجح أي من المهام الـ{n}."
+        if good == n:
+            return "ok", en, ar
+        en += " Did not: " + "; ".join(j["en"] for j in jobs if not j["ok"]) + "."
+        ar += " لم ينجح: " + "؛ ".join(j["ar"] for j in jobs if not j["ok"]) + "."
+        return ("partly" if good else "failed"), en, ar
     if not r.get("runs"):
         return "failed", "Did not run in our test.", "لم يعمل في اختبارنا."
     en = f"Runs on a free GPU at {r['tokens_per_s']:.0f} tokens a second, in {r['gpu_gb']:.1f} GB of its memory."
@@ -54,7 +71,7 @@ def load(folder=DIR):
                 state, en, ar = words(r)
                 note = notes.get(r["id"], {})
                 t = {"state": note.get("state", state), "en": note.get("en", en), "ar": note.get("ar", ar), "date": r["tested_at"],
-                     "by_hand": bool(note), "sort": r["sort"], "version": (r.get("revision") or "")[:8], "proof": f"{RAW}{name}#L{n}"}
+                     "by_hand": bool(note), "sort": r["sort"], "version": r.get("version") or (r.get("revision") or "")[:8], "proof": f"{RAW}{name}#L{n}"}
                 if r["sort"] == "model" and r.get("runs"):
                     a = {k: note.get("answers", {}).get(k, x["ok"]) for k, x in r["answers"].items()}
                     t.update(speed=r["tokens_per_s"], gpu_gb=r["gpu_gb"], download_gb=r["download_gb"], load_s=r["load_s"], own_code=r["own_code"],
@@ -64,6 +81,9 @@ def load(folder=DIR):
                     s = r["splits"].values()
                     t.update(rows=sum(x["rows"] for x in s), cut=any(x["cut"] for x in s), repeated=sum(x["duplicates"] for x in s),
                              empty=round(100 * sum(x["empty"] for x in s) / max(1, sum(x["cells"] for x in s)), 1))
+                elif r["sort"] == "tool" and "size_mb" in r:
+                    t.update(size_mb=r["size_mb"], packages=r["packages"], advisories=r["advisories"], installs=r["installs"],
+                             image=r["image"], jobs=[{"en": j["en"], "ar": j["ar"], "ok": j["ok"], "out": j["out"]} for j in r.get("jobs", [])])
                 out[r["id"]] = t
     return out
 
@@ -78,6 +98,11 @@ def line(t, item_id):
 
 
 ASKED = {"sum": "a sum", "fact": "a fact", "json": "JSON", "exact": "an exact reply", "arabic": "an answer in Arabic"}
+
+
+def tail(out, lines=6, width=110):
+    """What a job printed, short enough for a phone."""
+    return "\n".join(x[:width] + ("…" if len(x) > width else "") for x in out.splitlines()[-lines:]) or "(nothing)"
 
 
 def measured(t):
@@ -96,8 +121,23 @@ def measured(t):
     elif "rows" in t:
         rows = [("Rows read", f"{t['rows']:,}" + (" (we stopped there)" if t["cut"] else "")), ("Repeated rows", f"{t['repeated']:,}"),
                 ("Empty cells", f"{t['empty']:g}%")]
-    return ("<h2>What we measured</h2><ul>" + "".join(f"<li><b>{a}:</b> {html.escape(str(b))}</li>" for a, b in rows)
+    elif "size_mb" in t:
+        known = t["advisories"]
+        n = sum(map(len, known.values())) if known else 0
+        rows = [("Installed", ", ".join(t["installs"]) + f", version {t['version']}, in a clean {t['image']} container"),
+                ("Size", f"{mb(t['size_mb'])}, {t['packages']} package{'s' if t['packages'] != 1 else ''} in all"),
+                ("Known security advisories", "could not be checked" if known is None else f"{n} for these versions, in {', '.join(known)}" if n
+                 else "none for these versions on osv.dev that day")]
+    jobs = "".join(f"<li><b>{'Worked' if j['ok'] else 'Did not work'}:</b> {html.escape(j['en'])}<pre style='white-space:pre;overflow-x:auto'>{html.escape(tail(j['out']))}</pre></li>" for j in t.get("jobs", []))
+    jobs = f"<h2>What we asked it to do</h2><p>With the network cut. What it printed is under each job.</p><ul>{jobs}</ul>" if jobs else ""
+    return (jobs + "<h2>What we measured</h2><ul>" + "".join(f"<li><b>{a}:</b> {html.escape(str(b))}</li>" for a, b in rows)
             + f'<li><a href="{html.escape(t["proof"])}">The raw result</a></li></ul>') if rows else ""
+
+
+def ads(t):
+    """May a project's page carry ads? Not when it shows results from Kaggle's free machines (models and datasets), which
+    are for non-commercial work. Tools are tested on our own computer."""
+    return not t or t["sort"] == "tool"
 
 
 def page(site, css, items):
