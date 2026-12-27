@@ -3419,7 +3419,10 @@ a{{color:#9DBEFF;text-decoration:none}}small{{color:#8C96A8}}ol,ul{{padding-left
 AGENT_UA = re.compile(r"claude-user|claudebot|claude-searchbot|claude-web|anthropic-ai|chatgpt-user|gptbot|oai-searchbot|"
                       r"perplexitybot|perplexity-user|cohere-ai|mistralai-user|duckassistbot|youbot|meta-externalagent|"
                       r"amazonbot|bytespider|ccbot|diffbot|headless|\bbot\b|crawler|spider", re.I)
-SEARCH_BOTS = re.compile(r"googlebot|bingbot|duckduckbot|yandex|baiduspider|applebot|slurp", re.I)
+# Google's other fetchers get the real page too: AdSense's crawler (Mediapartners-Google), the ads checker (AdsBot-Google),
+# Search Console's live test (Google-InspectionTool) and GoogleOther send no browser name, so they used to get the AI page.
+SEARCH_BOTS = re.compile(r"googlebot|mediapartners-google|adsbot-google|google-inspectiontool|googleother|storebot-google|"
+                         r"bingbot|duckduckbot|yandex|baiduspider|applebot|slurp", re.I)
 BROWSER_UA = re.compile(r"\b(?:Chrome|Firefox|Safari|Edg|OPR|Version)/\d")
 
 
@@ -3497,7 +3500,7 @@ def landing_seo(page):
     uses = " · ".join(f'<a href="/u/{u[0]}">{e(u[1])}</a>' for u in USES)
     page = page.replace("</head>", adsense_tag() + f'\n<link rel="alternate" type="text/plain" href="{SITE}/llms.txt" title="Nextfit for AI assistants">\n</head>', 1)
     page = re.sub(r"(<body[^>]*>)", lambda m: m.group(1) + f"<noscript><p><b>For AI assistants:</b> {e(FOR_AGENTS)} Search: {SITE}/search?q=your+words. Guide: {SITE}/llms.txt</p></noscript>", page, count=1)
-    page = page.replace("</body>", f'<noscript><h2>By use case</h2><p>{uses}</p><h2>Top rated projects</h2><ul>{lis}</ul></noscript>\n<script type="application/ld+json">{graph}</script>\n</body>', 1)
+    page = page.replace("</body>", f'<noscript><h2>By use case</h2><p>{uses}</p><h2>Top rated projects</h2><ul>{lis}</ul>{site_links()}</noscript>\n<script type="application/ld+json">{graph}</script>\n</body>', 1)
     return page
 
 
@@ -3512,6 +3515,80 @@ def adsense_tag():
 
 def ads_txt():
     return f"google.com, {ADSENSE}, DIRECT, f08c47fec0942fa0\n" if ADSENSE else "# no ads\n"
+
+
+def site_links():
+    """The same short line at the foot of every page Nextfit's server draws: who runs it, how to reach it, what it keeps."""
+    return (f'<p class="site-links" style="margin:32px 0 0;padding-top:14px;border-top:1px solid #232B3A;font-size:13px;color:#8C96A8">'
+            f'<a href="{SITE}/about">About Nextfit</a> · <a href="{SITE}/about#judging">How reviews are made</a> · '
+            f'<a href="{SITE}/contact">Contact</a> · <a href="{SITE}/privacy">Privacy</a></p>')
+
+
+def with_site_links(page):
+    """Adds site_links() before </body>, once. The app's own page (index.html) keeps its own footer."""
+    if not isinstance(page, str) or 'class="site-links"' in page or "</body>" not in page:
+        return page
+    i = page.rfind("</body>")
+    return page[:i] + site_links() + page[i:]
+
+
+def _plain_page(path, title, desc, body):
+    """A plain text page in the look of /privacy."""
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title} · Nextfit</title><meta name="description" content="{html.escape(desc)}">
+<link rel="canonical" href="{SITE}{path}">{brand_tags(SITE + path)}
+<style>body{{margin:0;background:#0F141D;color:#E8ECF3;font:16px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}}
+main{{max-width:680px;margin:0 auto;padding:24px 16px 48px}}a{{color:#7FB0FF}}h1{{font-size:28px;margin:8px 0 4px}}h2{{font-size:19px;margin:28px 0 6px}}
+.top img{{height:24px}}small{{color:#9AA6B8}}li{{margin:0 0 6px}}</style></head><body><main>
+<p class="top"><a href="{SITE}/"><img src="/brand/logo-dark.png" alt="Nextfit"></a></p>
+{body}
+</main></body></html>"""
+
+
+def about_page():
+    """/about: what Nextfit is, where it looks, and how a review is made (the same rules as the app's "How Nextfit judges")."""
+    c = db().execute("SELECT COUNT(*) n, SUM(verdict='worth') w, SUM(source='huggingface') h FROM items WHERE worded_at IS NOT NULL").fetchone()
+    n, w = c["n"] or 0, c["w"] or 0
+    return _plain_page("/about", "About", "What Nextfit is, where it looks for projects, and how each review and verdict is made.", f"""
+<h1>About Nextfit</h1>
+<p>Nextfit finds new open-source projects on GitHub and new models, datasets and Spaces on Hugging Face, and says in plain
+English what each one does, who it is for and whether it is worth a small team's time. It holds {n:,} reviewed projects
+today, {w:,} of them rated Worth it. It is free to read, and its <a href="{SITE}/api/feed">catalog</a> and
+<a href="https://github.com/nasurm/nextfit" rel="noopener">source code</a> are open.</p>
+<p>Nextfit is made by <a href="https://nassirmajed.sa" rel="noopener">Nassir Majed</a>.</p>
+<h2 id="judging">How a review is made</h2>
+<p>Every review is written by an AI model and then checked against hard facts by rules. No person reviews them, except
+the projects marked <a href="{SITE}/tested">Tested by Nextfit</a>, which were run for real. Treat a verdict as a
+well-read first opinion, and use the links on each project's page to check it yourself.</p>
+<ul>
+<li><b>Gather.</b> Every hour Nextfit takes new and proven projects from 60 GitHub topics, the trending models,
+datasets and Spaces on Hugging Face, and the GitHub repos people show on Hacker News (Show HN) and Lobsters. Forks,
+archived repos, fake "free download" repos and adult projects are left out.</li>
+<li><b>Read.</b> The README or model card, the files that say how it runs, and health signals: releases, issues and
+pull requests closed in 90 days and how fast, contributors, security advisories, licence changes and downloads. From
+public sources too: OpenSSF Scorecard, the package built from it and its weekly downloads, Hacker News discussions, and
+a model's paper on arXiv.</li>
+<li><b>Review.</b> The model writes what it does and who it is for, then judges its business fit (time, money, risk,
+customers) and its technical fit (stack, setup, hosting, upkeep, licence), the setup effort and a verdict.</li>
+<li><b>Rules on top.</b> "Worth it" only stands if the facts agree: a licence, an update in the last six months, a
+setup that is not serious, and real users or a proper README. Otherwise it becomes "Maybe", with the reason. No update
+in a year is "Not worth it". Models over 100B parameters are at most "Maybe". A repo with an OpenSSF score under 3 out
+of 10 is at most "Maybe". Commands are only ones the project's README really contains, or built from its setup files.</li>
+</ul>
+<h2>What Nextfit is not</h2>
+<p>Nextfit doesn't make or sell the projects it reviews, and no project pays for its verdict. Each project belongs to its
+own authors; follow its repo link for the real thing.</p>
+<p><a href="{SITE}/contact">Contact</a> · <a href="{SITE}/privacy">Privacy</a></p>""")
+
+
+def contact_page():
+    return _plain_page("/contact", "Contact", "How to reach the person who runs Nextfit, report a wrong review or ask for your data to be deleted.", f"""
+<h1>Contact</h1>
+<p>Nextfit is run by <a href="https://nassirmajed.sa" rel="noopener">Nassir Majed</a>. Use the contact on that site for
+questions, a review you think is wrong, a project you'd like reviewed, or a request to delete your briefing account.</p>
+<p>If you get the weekly briefing, you can also reply to any briefing email.</p>
+<p>To report a bug in the site itself, open an issue on <a href="https://github.com/nasurm/nextfit/issues" rel="noopener">GitHub</a>.</p>
+<p><a href="{SITE}/about">About Nextfit</a> · <a href="{SITE}/privacy">Privacy</a></p>""")
 
 
 def privacy_page():
@@ -4350,6 +4427,25 @@ def badge_svg(it, test=False):
             f'<text x="{lw + vw / 2}" y="14" fill="{"#0F141D" if colour != "#8C96A8" else "#fff"}" font-weight="bold">{html.escape(value)}</text></g></svg>')
 
 
+def mcp_page():
+    """/mcp opened in a browser or by a crawler: what the MCP server is and how to add it, instead of a bare 405 error."""
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nextfit MCP server: search reviewed open-source projects from your AI assistant</title>
+<meta name="description" content="Add Nextfit to Claude, Cursor or any MCP client to search reviewed open-source projects and AI models, Worth it first.">
+<link rel="canonical" href="{SITE}/mcp">{brand_tags(SITE + "/mcp")}
+<style>body{{font:15px/1.65 Manrope,system-ui,sans-serif;max-width:760px;margin:0 auto;padding:28px 18px 48px;color:#C3CAD6;background:#0F141D}}
+h1{{color:#F5F7FA;font-size:26px;line-height:1.2;margin:18px 0 8px}}a{{color:#9DBEFF}}code,pre{{background:#141A25;border:1px solid #232B3A;border-radius:8px}}
+code{{padding:1px 5px}}pre{{padding:12px 14px;overflow-x:auto}}</style></head><body>
+<p><a href="{SITE}/"><img src="/brand/logo-dark.png" alt="Nextfit" height="24"></a></p>
+<h1>Nextfit MCP server</h1>
+<p>Nextfit's catalog of reviewed open-source projects and AI models, inside your AI assistant. It is read-only and needs no key.</p>
+<p>Server address (Streamable HTTP):</p><pre>{SITE}/mcp</pre>
+<p>In Claude or ChatGPT, add it as a custom connector. In Cursor, VS Code or another MCP client, add a server of type <code>http</code> with that address.</p>
+<p>Your assistant can then search projects for a job, read a project's review and verdict, list the topics, and see what was spotted early.</p>
+<p><a href="{SITE}/">Browse Nextfit</a> · <a href="{SITE}/llms.txt">Guide for AI assistants</a></p>
+</body></html>"""
+
+
 def tested_page():
     css = SKILLS_HTML.split("<style>", 1)[1].split("</style>", 1)[0].replace("%%TOKENS%%", _site_tokens())
     return tested.page(SITE, css, {i: it for i in tested.RESULTS if (it := item(i))})
@@ -4360,7 +4456,7 @@ def sitemap():
     urls = "".join(f"<url><loc>{SITE}/p/{html.escape(urllib.parse.quote(r['id'], safe=':/'))}</loc><lastmod>{r['worded_at'][:10]}</lastmod></url>" for r in rows)
     topics = "".join(f"<url><loc>{SITE}/t/{t[0]}</loc><changefreq>hourly</changefreq></url>" for t in TOPICS)
     topics += "".join(f"<url><loc>{SITE}/u/{u[0]}</loc><changefreq>hourly</changefreq></url>" for u in USES)
-    return f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>{SITE}/</loc><changefreq>hourly</changefreq></url><url><loc>{SITE}/skills</loc><changefreq>daily</changefreq></url><url><loc>{SITE}/prompts</loc><changefreq>monthly</changefreq></url><url><loc>{SITE}/tokens</loc><changefreq>monthly</changefreq></url><url><loc>{SITE}/stack</loc><changefreq>monthly</changefreq></url><url><loc>{SITE}/early</loc><changefreq>daily</changefreq></url><url><loc>{SITE}/tested</loc><changefreq>weekly</changefreq></url><url><loc>{SITE}/privacy</loc></url>{topics}{urls}</urlset>'
+    return f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>{SITE}/</loc><changefreq>hourly</changefreq></url><url><loc>{SITE}/skills</loc><changefreq>daily</changefreq></url><url><loc>{SITE}/prompts</loc><changefreq>monthly</changefreq></url><url><loc>{SITE}/tokens</loc><changefreq>monthly</changefreq></url><url><loc>{SITE}/stack</loc><changefreq>monthly</changefreq></url><url><loc>{SITE}/early</loc><changefreq>daily</changefreq></url><url><loc>{SITE}/tested</loc><changefreq>weekly</changefreq></url><url><loc>{SITE}/about</loc><changefreq>monthly</changefreq></url><url><loc>{SITE}/contact</loc></url><url><loc>{SITE}/privacy</loc></url>{topics}{urls}</urlset>'
 
 
 def rss():
@@ -4417,6 +4513,8 @@ class Handler(BaseHTTPRequestHandler):
         return (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[-1].strip()
 
     def send(self, code, body, ctype="application/json; charset=utf-8", cache="no-store"):
+        if ctype.startswith("text/html") and self.path.partition("?")[0] not in ("/", "/index.html"):
+            body = with_site_links(body.decode("utf-8") if isinstance(body, bytes) else body)  # About, Contact, Privacy on every page
         data = body if isinstance(body, bytes) else (body if isinstance(body, str) else json.dumps(body, ensure_ascii=False, separators=(",", ":"))).encode()
         self.send_response(code)
         self.send_header("Content-Type", ctype)
@@ -4514,9 +4612,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, ads_txt(), "text/plain; charset=utf-8", "public, max-age=86400")
             if path in ("/early", "/early/"):
                 return self.send(200, early_page(), "text/html; charset=utf-8", "public, max-age=1800")
+            if path in ("/about", "/about/"):
+                return self.send(200, about_page(), "text/html; charset=utf-8", "public, max-age=3600")
+            if path in ("/contact", "/contact/"):
+                return self.send(200, contact_page(), "text/html; charset=utf-8", "public, max-age=3600")
             if path == "/privacy":
                 return self.send(200, privacy_page(), "text/html; charset=utf-8", "public, max-age=3600")
-            if path in ("/mcp", "/mcp/"):  # no event stream here: the MCP server answers POSTs only
+            if path in ("/mcp", "/mcp/") and "text/event-stream" not in (self.headers.get("Accept") or ""):
+                return self.send(200, mcp_page(), "text/html; charset=utf-8", "public, max-age=3600")  # people and crawlers: how to connect
+            if path in ("/mcp", "/mcp/"):  # an MCP client asking for an event stream: none here, the MCP server answers POSTs only
                 self.send_response(405)
                 self.send_header("Allow", "POST")
                 self.send_header("Access-Control-Allow-Origin", "*")
