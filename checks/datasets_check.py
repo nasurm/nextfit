@@ -40,7 +40,7 @@ def check(name):
     seen, r["splits"] = {}, {}
     for split, rows in d.items():
         for col, f in (rows.features or {}).items():  # count files as they are, without decoding them
-            if type(f).__name__ in ("Image", "Audio", "Video", "Pdf"):
+            if type(f).__name__ in ("Image", "Audio", "Video", "Pdf", "Mesh"):
                 rows = rows.cast_column(col, type(f)(decode=False))
         hashes, n, dup, cells, blank, cut = set(), 0, 0, 0, 0, False
         for row in rows:
