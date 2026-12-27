@@ -9,14 +9,14 @@
 
 Needs the kaggle, requests and websocket-client packages, Kaggle's token (~/.kaggle/access_token) and nasurm/ai-hub next
 to this repository (its kaggle/worker.py drives the session)."""
-import json, subprocess, sys, tempfile, time, urllib.request
+import json, subprocess, sys, tempfile, time, urllib.error, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).parent
 USER = "nassirmajed"
 KINDS = {"models": ("models_check.py", "open-models-on-a-free-gpu", "Open models on a free GPU"),
          "datasets": ("datasets_check.py", "whats-inside-open-datasets", "Whats inside open datasets")}
-COUNT = 10
+COUNT = 20
 
 
 def get(url):
@@ -43,7 +43,8 @@ def fits(it):
             return None
         d = get(f"https://huggingface.co/api/models/{it['name']}")
         draft = any("Draft" in a for a in (d.get("config") or {}).get("architectures") or [])  # only speeds up another model
-        return None if d.get("gated") or draft else "models"
+        gguf = "gguf" in it["name"].lower()  # llama.cpp files: this check loads transformers weights
+        return None if d.get("gated") or draft or gguf else "models"
     if it["sort"] == "dataset":
         d = get(f"https://huggingface.co/api/datasets/{it['name']}?blobs=true")
         files = d.get("siblings") or []
@@ -85,7 +86,8 @@ def run(kind, how="run", only=""):
     code, slug, title = KINDS[kind]
     authors = json.loads((HERE / "authors.json").read_text()) if how != "run" else {}
     before = done(kind) if how != "try" else []
-    names = [n for n in authors if not any(r["id"] == "hf:" + n and r.get("as_authors") for r in before)] if authors else left(kind)
+    kept = [json.loads(l) for l in (HERE.parent / "tested" / f"{kind}.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]  # earlier batches
+    names = [n for n in authors if not any(r["id"] == "hf:" + n and r.get("as_authors") for r in before + kept)] if authors else left(kind)
     names = [n for n in names if only in n]
     if not names:
         return print("nothing left to test")
@@ -128,9 +130,18 @@ def run(kind, how="run", only=""):
 def main(cmd, kind=None, only=""):
     if cmd == "pick":
         picked = {"models": [], "datasets": []}
+        had = {json.loads(l)["id"] for k in picked for l in (HERE.parent / "tested" / f"{k}.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()}
         for it in catalog():
+            if it["id"] in had:  # tested in an earlier batch
+                continue
             if len(picked[it["sort"] + "s"]) < COUNT if it["sort"] + "s" in picked else False:
-                k = fits(it)
+                try:
+                    k = fits(it)
+                except urllib.error.HTTPError as e:  # taken down or closed since Nextfit listed it
+                    if e.code not in (401, 403, 404):
+                        raise
+                    print("not open:", it["id"], e.code)
+                    continue
                 if k:
                     picked[k].append(it["name"])
             if all(len(v) == COUNT for v in picked.values()):
