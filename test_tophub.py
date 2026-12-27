@@ -1052,6 +1052,9 @@ _c = http.client.HTTPConnection("127.0.0.1", _srv.server_address[1], timeout=20)
 _c.request("GET", "/mcp", headers={"Accept": "text/event-stream"})
 _r = _c.getresponse(); _r.read(); _c.close()
 assert _r.status == 405 and _r.getheader("Allow") == "POST"
+# no family bar (Zadia, Lab) on Nextfit's pages: the owner hid it
+for _p in ("/", "/prompts", "/tokens", "/stack", "/skills"):
+    assert "/bar.js" not in _get(_p)[2], _p
 _srv.shutdown()
 print("ok")
 

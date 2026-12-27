@@ -3928,7 +3928,6 @@ LAB_HTML = r"""<!doctype html><html lang="en" dir="ltr" data-theme="dark"><head>
 <meta property="og:title" content="%%TITLE%% · Nextfit"><meta property="og:description" content="%%DESC%%">
 <meta name="twitter:card" content="summary"><meta name="theme-color" content="#0F141D">
 <link rel="icon" type="image/png" sizes="32x32" href="/brand/icon-32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<script src="/bar.js" defer></script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
 <script>(function(){var d=document.documentElement,g=function(k){try{return localStorage.getItem("nextfit-"+k)}catch(e){return null}};
@@ -3982,7 +3981,6 @@ SKILLS_HTML = r"""<!doctype html><html lang="en" dir="ltr" data-theme="dark"><he
 <meta property="og:image" content="%%SITE%%/brand/og-skills.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#0F141D">
 <link rel="icon" type="image/png" sizes="32x32" href="/brand/icon-32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<script src="/bar.js" defer></script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
 %%ADSENSE%%
@@ -4600,7 +4598,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, token_lab_page(), "text/html; charset=utf-8", "public, max-age=900")
             if path in ("/stack", "/stack/"):
                 return self.send(200, stack_lab_page(), "text/html; charset=utf-8", "public, max-age=900")
-            if path == "/bar.js":  # the family bar shared with Zadia, Lab and the portfolio (nasurm/lab bar/bar.js)
+            if path == "/bar.js":  # the family bar shared with Zadia, Lab and the portfolio (nasurm/lab bar/bar.js); Nextfit's own pages no longer load it
                 return self.send(200, _lab_file("bar.js"), "application/javascript; charset=utf-8", "public, max-age=3600")
             if path in ("/skills", "/skills/"):
                 return self.send(200, skills_page(), "text/html; charset=utf-8", "public, max-age=900")
