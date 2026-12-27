@@ -40,5 +40,20 @@
   "ar": "على transformers 5.27 كتب أصفارًا بلا نهاية. ومع 5.23.0 كتب نصًا مقروءًا، لكنه يكرر نفسه ويخطئ في المعلومات. نموذج أساسي صغير: يكمل النص ولا يحاور."},
  "hf:allenai/DR-Tulu2-4B": {"state": "ok",
   "en": "Runs with no extra code. All five answers were right, but it thinks for long: the one-sentence Arabic answer took a minute.",
-  "ar": "يعمل بلا كود إضافي. أجاب عن الخمسة كلها صحيحًا، لكنه يفكر طويلًا: إجابة عربية من جملة واحدة أخذت دقيقة."}
+  "ar": "يعمل بلا كود إضافي. أجاب عن الخمسة كلها صحيحًا، لكنه يفكر طويلًا: إجابة عربية من جملة واحدة أخذت دقيقة."},
+ "hfd:harness-hub/UltraCyber": {"state": "partly",
+  "en": "Opens fine: 5,878 training rows. But 455 of the 1,591 tasks in its weekend_v5 split are also in the training split, so don't test on that one after training.",
+  "ar": "تفتح بلا مشاكل: 5,878 صف تدريب. لكن 455 من مهام weekend_v5 الـ1,591 موجودة أيضًا في بيانات التدريب، فلا تختبر بها بعد التدريب."},
+ "hfd:MoreThought/Fable-5.1-Max-Reasoning-Filtered-10000x": {"state": "partly",
+  "en": "Its page says the data has no duplicates, but 175 of the 5,000 rows in the train split are exact repeats. The 10,000 rows in the name are in a second split called full.",
+  "ar": "تقول صفحتها إن البيانات بلا تكرار، لكن 175 من صفوف train الـ5,000 مكررة حرفيًا. أما الـ10,000 صف المذكورة في الاسم فهي في قسم آخر اسمه full."},
+ "hfd:DSFFGFG456/fable-5-coding-and-debugging-traces": {"state": "partly",
+  "en": "12,490 rows, but they are steps cut from 2,380 sessions. Loading train also gives you the 1,054 validation rows: filter on the split column first.",
+  "ar": "12,490 صفًا، لكنها خطوات مقتطعة من 2,380 جلسة. تحميل train يعطيك أيضًا صفوف التحقق الـ1,054: صفِّها أولًا بعمود split."},
+ "hfd:austin-starks/nexustrade-aurora-executor-v1": {"state": "partly",
+  "en": "The usual way of loading it fails, and its repo mixes many kinds of files. The part of val.jsonl we read was fine: open the file you need by name.",
+  "ar": "التحميل المعتاد يفشل، والمستودع يخلط أنواعًا كثيرة من الملفات. الجزء الذي قرأناه من val.jsonl سليم: افتح الملف الذي تحتاجه باسمه."},
+ "hfd:cfahlgren1/oneshot-3d-bench": {"state": "ok",
+  "en": "30 rows, as its page promises. To view the 3D models in Python you also need the trimesh package.",
+  "ar": "30 صفًا كما تعد صفحتها. لعرض النماذج ثلاثية الأبعاد في Python تحتاج أيضًا إلى حزمة trimesh."}
 }
