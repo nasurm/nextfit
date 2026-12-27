@@ -1034,6 +1034,7 @@ assert tophub.was_dropped(_pid) and not tophub.was_dropped("gh:nobody/never-was"
 # About, Contact and Privacy: their own pages, linked at the foot of every page the server draws (not twice)
 _st, _, _body = _get("/about")
 assert _st == 200 and "How a review is made" in _body and "No person reviews them" in _body and _body.count('class="site-links"') == 1
+assert _body.index('class="site-links"') < _body.index("</main>")  # inside the page's margins
 _st, _, _body = _get("/contact")
 assert _st == 200 and "nassirmajed.sa" in _body and 'class="site-links"' in _body
 _st, _, _body = _get("/p/gh:nobody/never-was")
