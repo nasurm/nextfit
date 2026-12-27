@@ -829,6 +829,17 @@ assert "not tested yet" in tophub.badge_svg({"verdict": "worth"}, test=True)
 _ran = t["hf:o/a"]
 _m = tested.measured(_ran)
 assert "What we measured" in _m and "31.4 tokens a second" in _m and tested.measured(None) == "" and tested.measured(t["hf:o/b"]) == ""
+_job = {"en": "adds up", "ar": "يجمع", "ok": True, "out": "<b>3"}
+with open(os.path.join(d, "t.jsonl"), "w", encoding="utf-8") as f:
+    for i, jobs in (("gh:o/t", [_job, {**_job, "ok": False, "en": "reads"}]), ("gh:o/u", [_job])):
+        f.write(json.dumps({"id": i, "sort": "tool", "tested_at": "2026-12-28", "image": "x", "installs": ["t"], "version": "1.2", "install_s": 4.2, "size_mb": 9.6, "packages": 2,
+                            "advisories": {"dep": ["GHSA-1"]}, "jobs": jobs}) + chr(10))
+    f.write(json.dumps({"id": "gh:o/v", "sort": "tool", "tested_at": "2026-12-28", "installs": ["v"], "install_s": 1, "error": "no"}) + chr(10))
+_t = tested.load(d)
+assert [_t[i]["state"] for i in ("gh:o/t", "gh:o/u", "gh:o/v")] == ["partly", "ok", "failed"] and "Did not: reads." in _t["gh:o/t"]["en"]
+_m = tested.measured(_t["gh:o/t"])
+assert "What we asked it to do" in _m and "&lt;b&gt;3" in _m and "1 for these versions, in dep" in _m and tested.measured(_t["gh:o/v"]) == ""
+assert tested.ads(None) and tested.ads(_t["gh:o/t"]) and not tested.ads(_ran)  # Kaggle's results never sit beside ads
 page = tophub.tested_page()
 assert "%%" not in page and "adsbygoogle" not in page  # no ads where the Kaggle runs are shown
 # share cards: a real PNG of the right size, and each project's page points at its own
