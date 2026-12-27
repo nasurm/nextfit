@@ -3528,7 +3528,7 @@ def with_site_links(page):
     """Adds site_links() before </body>, once. The app's own page (index.html) keeps its own footer."""
     if not isinstance(page, str) or 'class="site-links"' in page or "</body>" not in page:
         return page
-    i = page.rfind("</body>")
+    i = page.rfind("</main>") if "</main>" in page else page.rfind("</body>")  # inside <main>, so it keeps the page's margins
     return page[:i] + site_links() + page[i:]
 
 
@@ -3578,7 +3578,7 @@ of 10 is at most "Maybe". Commands are only ones the project's README really con
 <h2>What Nextfit is not</h2>
 <p>Nextfit doesn't make or sell the projects it reviews, and no project pays for its verdict. Each project belongs to its
 own authors; follow its repo link for the real thing.</p>
-<p><a href="{SITE}/contact">Contact</a> · <a href="{SITE}/privacy">Privacy</a></p>""")
+""")
 
 
 def contact_page():
@@ -3588,7 +3588,7 @@ def contact_page():
 questions, a review you think is wrong, a project you'd like reviewed, or a request to delete your briefing account.</p>
 <p>If you get the weekly briefing, you can also reply to any briefing email.</p>
 <p>To report a bug in the site itself, open an issue on <a href="https://github.com/nasurm/nextfit/issues" rel="noopener">GitHub</a>.</p>
-<p><a href="{SITE}/about">About Nextfit</a> · <a href="{SITE}/privacy">Privacy</a></p>""")
+""")
 
 
 def privacy_page():
