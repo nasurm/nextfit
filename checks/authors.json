@@ -4,5 +4,7 @@
  "KRAFTON/Raon-1-nano": {"pip": ["transformers==5.16.1", "accelerate==1.15.0"], "from": "its page"},
  "allenai/olmicro-2.7b-base": {"pip": ["transformers>=5.12,<5.16", "accelerate==1.15.0", "flash-linear-attention==0.5.2"], "from": "its page"},
  "MinimaLabs/KLM-1.6-Chat": {"pip": [], "from": "its page"},
- "AuroraAI-Research/Aurora2-400M-A20M": {"pip": ["transformers==5.23.0", "accelerate==1.15.0"], "subfolder": "fp16", "from": "the newest on the day it was published, its page names none"}
+ "AuroraAI-Research/Aurora2-400M-A20M": {"pip": ["transformers==5.23.0", "accelerate==1.15.0"], "subfolder": "fp16", "from": "the newest on the day it was published, its page names none"},
+ "Nanbeige/Nanbeige4.3-3B": {"pip": ["transformers==4.51.1", "accelerate==1.11.0"], "from": "its config.json"},
+ "ai-forever/OrbitLM-1.8B-Thinking": {"pip": ["transformers==4.57.6", "accelerate==1.11.0"], "prefix": "<|endoftext|>", "from": "its config.json, the prefix from its page"}
 }

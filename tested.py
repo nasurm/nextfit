@@ -86,7 +86,7 @@ def measured(t):
         return ""
     rows = []
     if "speed" in t:
-        rows = [("Speed", f"{t['speed']:.0f} tokens a second on one T4 GPU"), ("GPU memory", f"{t['gpu_gb']:.1f} GB"),
+        rows = [("Speed", f"{t['speed']:g} tokens a second on one T4 GPU"), ("GPU memory", f"{t['gpu_gb']:.1f} GB"),
                 ("Download", f"{t['download_gb']:.1f} GB"), ("Loading", f"{t['load_s']:.0f} seconds, transformers {t['library']}"
                  + (", with the model's own code switched on" if t["own_code"] else ""))]
         for ok, label in ((True, "Got right"), (False, "Got wrong")):

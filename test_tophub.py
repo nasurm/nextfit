@@ -828,7 +828,7 @@ assert "did not run" in tophub.badge_svg({"verdict": "worth", "tested": t["hf:o/
 assert "not tested yet" in tophub.badge_svg({"verdict": "worth"}, test=True)
 _ran = t["hf:o/a"]
 _m = tested.measured(_ran)
-assert "What we measured" in _m and "31 tokens a second" in _m and tested.measured(None) == "" and tested.measured(t["hf:o/b"]) == ""
+assert "What we measured" in _m and "31.4 tokens a second" in _m and tested.measured(None) == "" and tested.measured(t["hf:o/b"]) == ""
 page = tophub.tested_page()
 assert "%%" not in page and "adsbygoogle" not in page  # no ads where the Kaggle runs are shown
 # share cards: a real PNG of the right size, and each project's page points at its own

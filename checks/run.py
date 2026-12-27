@@ -86,7 +86,8 @@ def run(kind, how="run", only=""):
     code, slug, title = KINDS[kind]
     authors = json.loads((HERE / "authors.json").read_text()) if how != "run" else {}
     before = done(kind) if how != "try" else []
-    names = [n for n in authors if not any(r["id"] == "hf:" + n and r.get("as_authors") for r in before)] if authors else left(kind)
+    kept = [json.loads(l) for l in (HERE.parent / "tested" / f"{kind}.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]  # earlier batches
+    names = [n for n in authors if not any(r["id"] == "hf:" + n and r.get("as_authors") for r in before + kept)] if authors else left(kind)
     names = [n for n in names if only in n]
     if not names:
         return print("nothing left to test")

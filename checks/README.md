@@ -5,9 +5,9 @@ Runs on Kaggle as private notebooks, under their own names. **Models and dataset
 tested there. Its [terms](https://www.kaggle.com/terms) also ask for personal, non-commercial use: keep ads off the
 results page. The owner knows a risk to the Kaggle account remains.
 
-**What is picked** (`run.py pick`, set before any result was seen): the first 10 of each in Nextfit's own order that are
+**What is picked** (`run.py pick`, set before any result was seen): the first 10 of each (then the next 20 not yet tested) in Nextfit's own order that are
 open without a request and fit.
-- Models: text generation, transformers, at most 5B parameters, not a draft model for another one.
+- Models: text generation, transformers, at most 5B parameters, not GGUF files, not a draft model for another one.
 - Datasets: at most 3 GB and 1,000 files.
 
 **What is measured**
