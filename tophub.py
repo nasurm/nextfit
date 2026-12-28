@@ -26,6 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import source  # what a GitHub repo's own files say
 import tested  # what Nextfit ran itself: models, datasets and tools (checks/)
 
 sys.modules.setdefault("tophub", sys.modules[__name__])  # run as a script, this module is still "tophub" to newsletter.py
@@ -1092,6 +1093,48 @@ def read_item(it):
     return hf_readme(it), set(), params, health
 
 
+# ---------- source checks: what a new project's own files say (source.py) ----------
+
+SOURCE_PER_HOUR = int(os.environ.get("NEXTFIT_SOURCE_PER_HOUR", "120"))  # two or three calls each, one of them GitHub's API
+SOURCE_EVERY = 30  # days before a project is checked again
+
+
+def check_sources(limit=SOURCE_PER_HOUR):
+    """Reads the files of new, reviewed GitHub projects: never checked ones first, then the oldest checks. One that gets no
+    answer is tried again the next day and keeps the check it had. Stops when GitHub's limit is reached."""
+    rows = db().execute("""SELECT id, name FROM items WHERE source='github' AND kind='rising' AND worded_at IS NOT NULL
+                           AND COALESCE(json_extract(health, '$.code.next'), '') <= ?
+                           ORDER BY COALESCE(json_extract(health, '$.code.next'), ''), score DESC LIMIT ?""", (iso(now())[:10], limit)).fetchall()
+    full, done = threading.Event(), 0
+
+    def one(r):
+        if full.is_set():
+            return None
+        try:
+            return {"found": source.scan(r["name"], get_json, fetch, gh_headers(), raw_gh), "at": iso(now())[:10],
+                    "next": iso(now() + timedelta(days=SOURCE_EVERY))[:10]}
+        except urllib.error.HTTPError as e:
+            if e.code in (403, 429):
+                full.set()
+                return None
+        except Exception:
+            pass
+        return {"next": iso(now() + timedelta(days=1))[:10]}
+    with ThreadPoolExecutor(4) as ex:
+        for r, got in zip(rows, ex.map(one, rows)):
+            if not got:
+                continue
+            with lock:
+                row = db().execute("SELECT health FROM items WHERE id=?", (r["id"],)).fetchone()
+                if row:
+                    h = json.loads(row["health"] or "{}")
+                    h["code"] = {**(h.get("code") or {}), **got}
+                    db().execute("UPDATE items SET health=? WHERE id=?", (json.dumps(h), r["id"]))
+                    db().commit()
+            done += "found" in got
+    return done
+
+
 # ---------- the model ----------
 
 # ---------- the admin's own AI provider, its key sealed at rest ----------
@@ -1678,7 +1721,7 @@ JUDGE_BY = {
 def health_for_model(it):
     h = json.loads(it.get("health") or "{}") if isinstance(it.get("health"), str) else (it.get("health") or {})
     # the outside signals without the day they were asked
-    return {k: ({a: b for a, b in v.items() if a != "at"} if k in EXT and isinstance(v, dict) else v) for k, v in h.items() if k != "demo_spaces"}
+    return {k: ({a: b for a, b in v.items() if a != "at"} if k in EXT and isinstance(v, dict) else v) for k, v in h.items() if k not in ("demo_spaces", "code")}
 
 
 def review_prompt(projects, repos):
@@ -1895,7 +1938,7 @@ def read_all(todo):
         looked = list(ex.map(read_item, todo))
     for it, (_t, _f, _p, health) in zip(todo, looked):
         old = json.loads(it.get("health") or "{}")
-        keep = ("licence_change",) + EXT  # outside signals are refreshed weekly, not on every read
+        keep = ("licence_change", "code") + EXT  # refreshed on their own schedule, not on every read
         it["health"] = json.dumps({**{k: v for k, v in old.items() if k in keep}, **health})
     return looked
 
@@ -2046,6 +2089,10 @@ def cycle():
         indexnow()  # search engines hear about this hour's new reviews at once
     except Exception as e:
         errors.append(f"indexnow: {e}")
+    try:
+        check_sources()  # new projects' own files: what their pages show, and which of them Google is offered
+    except Exception as e:
+        errors.append(f"source checks: {e}")
     t = now()
     meta("at", iso(t))
     meta("next", iso(t + timedelta(seconds=EVERY)))
@@ -2582,7 +2629,18 @@ def out_item(r, day=None):
         "evidence": [{"label": a, "url": b} for a, b in evidence(r, h)],
         "try": [{"label": a, "url": b} for a, b in try_links(r, h, files)],
         "tested": tested.RESULTS.get(r["id"]),
+        "source_check": source_check(r, h),
     }
+
+
+def source_check(r, h):
+    """The check of a new project's files, for its page: its day, its facts, and whether it is sound enough for Google."""
+    c = h.get("code") or {}
+    if not c.get("found"):
+        return None
+    return {"date": c["at"], "facts": [{"label": a, "value": v, "tone": tone} for a, v, tone in source.lines(c["found"])],
+            "warning": source.lines(c["found"])[0][1] if c["found"]["copied"] else "",
+            "sound": r["kind"] == "rising" and source.sound(c["found"], r["verdict"])}
 
 
 def fts_query(q):
@@ -2887,7 +2945,8 @@ VERDICT_COLOUR = {"worth": "#3FCF8E", "maybe": "#F2B544", "not": "#F26D6D"}
 
 # AdSense turned the site down for "low value content" (Dec 2026): thousands of short AI reviews. Only the strongest project
 # pages are offered to Google (its index and the sitemap) and carry ads. The rest stay open to people, AI assistants and
-# other search engines. A tested project's page is offered too; whether it carries ads: tested.ads.
+# other search engines. A tested project's page is offered too; whether it carries ads: tested.ads. New projects are offered
+# once their files were checked (offered), without ads: people search for those by name when few other sites cover them.
 STRONG_STARS = int(os.environ.get("NEXTFIT_STRONG_STARS", "10000"))
 
 
@@ -2898,13 +2957,35 @@ def strong(it):
                                   and bool(it["run"]) and len(it["health"]) >= 4)
 
 
+def offered(it):
+    """Is this page put in front of Google (its index and the sitemap)? The strong ones, and new projects with a sound check."""
+    return strong(it) or bool(it["worded"] and it["confidence"] != "low" and (it.get("source_check") or {}).get("sound"))
+
+
+def source_section(c):
+    """What Nextfit found in the repo's own files, on the project's page."""
+    if not c:
+        return ""
+    e = html.escape
+    if c["warning"]:
+        return f'<p role="alert" style="border:1px solid #F26D6D;border-radius:12px;padding:12px 14px;color:#F5F7FA"><b>Likely a fake.</b> On {e(c["date"])} we found that {e(c["warning"])}.</p>'
+    colour = {"good": "#3FCF8E", "warn": "#F2B544", "plain": "#F5F7FA"}
+    return (f"<h2>What we found in its files</h2><p><small>Checked automatically on {e(c['date'])}. We read the repo's files and looked its pinned "
+            "packages up on osv.dev; we didn't run it, so this is not a promise that it's safe.</small></p><ul>"
+            + "".join(f"<li><b style=\"color:{colour[f['tone']]}\">{e(f['label'])}:</b> {e(f['value'])}</li>" for f in c["facts"]) + "</ul>")
+
+
 def project_page(it):
     """A project's own page for search engines and shared links, in Nextfit's look; people are sent on to the app."""
     e = html.escape
     title = f"{it['name']}: {VERDICT_EN[it['verdict']]} · Nextfit"
+    if it.get("source_check") and offered(it):
+        title = f"{it['name']} review: {VERDICT_EN[it['verdict']]}, files checked · Nextfit"
     desc = f"{it['what']} {it['reason']}"
     app = f"{SITE}/#{it['id']}"
-    run = "\n".join(it["run"])
+    found = source_section(it.get("source_check"))
+    fake = bool((it.get("source_check") or {}).get("warning"))
+    run = "" if fake else "\n".join(it["run"])
     q = lambda x: urllib.parse.quote(x, safe="")
     page = f"{SITE}/p/{it['id']}"
     good = strong(it)
@@ -2924,8 +3005,8 @@ def project_page(it):
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{e(title)}</title><meta name="description" content="{e(desc[:300])}"><link rel="canonical" href="{SITE}/p/{e(it['id'])}">
 <meta property="og:title" content="{e(f"{it['name']}: {VERDICT_EN[it['verdict']]}. {it['reason']}")}"><meta property="og:description" content="{e(desc[:300])}">
-{brand_tags(f"{SITE}/p/{e(it['id'])}", "article", og_url(it), f"{it['name']}: {VERDICT_EN[it['verdict']]} on Nextfit. {it['reason']}", ads=good and tested.ads(it["tested"]))}{"" if good else '<meta name="googlebot" content="noindex, follow">'}
-<style>body{{font:15px/1.65 Manrope,system-ui,sans-serif;max-width:760px;margin:0 auto;padding:28px 18px 48px;color:#C3CAD6;background:#0F141D}}
+{brand_tags(f"{SITE}/p/{e(it['id'])}", "article", og_url(it), f"{it['name']}: {VERDICT_EN[it['verdict']]} on Nextfit. {it['reason']}", ads=good and tested.ads(it["tested"]))}{"" if offered(it) else '<meta name="googlebot" content="noindex, follow">'}
+<style>body{{font:15px/1.65 Manrope,system-ui,sans-serif;max-width:760px;margin:0 auto;padding:28px 18px 48px;color:#C3CAD6;background:#0F141D;overflow-wrap:anywhere}}
 h1,h2,b,dd{{color:#F5F7FA}}h1{{font-size:30px;line-height:1.15;letter-spacing:-.03em;margin:18px 0 8px}}h2{{font-size:16px;margin:28px 0 6px}}
 a{{color:#9DBEFF}}small{{color:#8C96A8}}pre{{background:#090D14;color:#E5E9F2;padding:14px;border-radius:12px;white-space:pre-wrap;font:12.5px/1.6 ui-monospace,monospace}}
 .fit{{border:1px solid #232B3A;border-top:3px solid {VERDICT_COLOUR[it['verdict']]};background:#141A25;border-radius:16px;padding:18px;margin:18px 0}}
@@ -2935,12 +3016,12 @@ a{{color:#9DBEFF}}small{{color:#8C96A8}}pre{{background:#090D14;color:#E5E9F2;pa
 ul.rel{{padding-left:18px}}.share{{display:flex;align-items:center;gap:8px;margin:12px 0 0;padding-top:12px;border-top:1px solid #232B3A}}.share small{{margin-inline-end:4px}}@media(max-width:420px){{.share{{gap:6px}}.share small{{display:none}}.share a,.share button{{width:34px!important;height:34px!important}}.share svg{{width:16px!important;height:16px!important}}}}
 .share a,.share button{{width:38px;height:38px;flex:none;display:grid;place-items:center;border-radius:50%;border:1px solid transparent;padding:0;cursor:pointer}}.share a[title=X]{{border-color:#3A4458}}.share button{{background:#232B3A;border-color:#3A4458}}.share svg{{width:18px;height:18px}}</style></head><body>
 <p class="top"><a href="{SITE}/"><img src="/brand/logo-dark.png" alt="Nextfit"></a><small><a href="{SITE}/t/{e(it['topic'])}">{e(TOPIC[it['topic']][2] if it['topic'] in TOPIC else '')}</a></small></p>
-<h1>{e(it['name'])}</h1><p>{e(it['what'])}</p>
+<h1>{e(it['name'])}</h1>{found if fake else ""}<p>{e(it['what'])}</p>
 <section class="fit"><small>DOES IT FIT?</small><div class="v">{VERDICT_EN[it['verdict']]}</div><p><b>{e(it['reason'])}</b></p>
 <small>{it['confidence'].capitalize()} confidence. {"AI review, " + e(it['reviewed_at']) + ". No person checked it." if it['worded'] else "Quick card from rules, before its review."} {e(it['confidence_why'])}</small>
 <dl>{fits}</dl>{tested.line(it.get("tested"), it["id"])}
 <p class="share"><small>SHARE</small>{share}<button type="button" data-pic="Instagram" title="Instagram" aria-label="Instagram" style="background:linear-gradient(45deg,#F58529,#DD2A7B 50%,#8134AF 75%,#515BD4);border-color:transparent"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="20" x="2" y="2" rx="5" ry="5" /><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" /><line x1="17.5" x2="17.51" y1="6.5" y2="6.5" /></svg></button><button type="button" data-pic="TikTok" title="TikTok" aria-label="TikTok" style="background:#000"><svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/></svg></button><button type="button" title="Copy link" aria-label="Copy link" onclick="navigator.clipboard.writeText(location.href.split('#')[0]).then(()=>{{this.title='Copied';this.style.borderColor='#3FCF8E'}})"><svg viewBox="0 0 24 24" fill="none" stroke="#F5F7FA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></svg></button></p></section>
-{tested.measured(it.get("tested"))}
+{tested.measured(it.get("tested"))}{"" if fake else found}
 {f"<h2>Business fit</h2><p>{e(it['business'])}</p>" if it['business'] else ""}<h2>Technical fit</h2><p>{e(it['technical'])}</p>
 {f"<h2>Try it locally</h2><pre>{e(run)}</pre>" if run else ""}
 {"<h2>Project health</h2><ul>" + "".join(f"<li><b>{e(h['label'])}:</b> {e(h['value'])}</li>" for h in it['health']) + "</ul>" if it['health'] else ""}
@@ -3411,8 +3492,15 @@ def related_links(it):
     if not rows or it["topic"] not in TOPIC:
         return ""
     e = html.escape
+    newer = ""
+    if (it.get("source_check") or {}).get("sound"):  # each checked page links the ones found just before it, so none is left without a link
+        older = [o for o in (out_item(r) for r in db().execute("""SELECT * FROM items WHERE topic=? AND kind='rising' AND worded_at IS NOT NULL
+                 AND json_extract(health, '$.code.found') IS NOT NULL AND (first_seen, id) < (SELECT first_seen, id FROM items WHERE id=?)
+                 ORDER BY first_seen DESC, id DESC LIMIT 30""", (it["topic"], it["id"]))) if offered(o)][:6]
+        newer = ("<h2>More new projects we checked</h2><ul class=\"rel\">" + "".join(f'<li><a href="{SITE}/p/{e(urllib.parse.quote(o["id"], safe=":/"))}">{e(o["name"])}</a>: {e(o["what"])}</li>'
+                 for o in older) + "</ul>") if older else ""
     lis = "".join(f'<li><a href="{SITE}/p/{e(urllib.parse.quote(r["id"], safe=":/"))}">{e(r["name"])}</a>: {e(json.loads(r["card"] or "{}").get("what", ""))}</li>' for r in rows)
-    return f'<h2>More in {e(TOPIC[it["topic"]][2])}</h2><ul class="rel">{lis}</ul><p><a href="{SITE}/t/{e(it["topic"])}">All {e(TOPIC[it["topic"]][2])} projects, best rated first</a></p>'
+    return newer + f'<h2>More in {e(TOPIC[it["topic"]][2])}</h2><ul class="rel">{lis}</ul><p><a href="{SITE}/t/{e(it["topic"])}">All {e(TOPIC[it["topic"]][2])} projects, best rated first</a></p>'
 
 
 def topic_page(tid, use=None):
@@ -3610,6 +3698,8 @@ archived repos, fake "free download" repos and adult projects are left out.</li>
 pull requests closed in 90 days and how fast, contributors, security advisories, licence changes and downloads. From
 public sources too: OpenSSF Scorecard, the package built from it and its weekly downloads, Hacker News discussions, and
 a model's paper on arXiv.</li>
+<li><b>Look inside.</b> For new GitHub projects, a program reads the repo's own files without running them: what is in it,
+ready-made programs, scripts that run on install, tests, and known vulnerabilities in the package versions it pins.</li>
 <li><b>Review.</b> The model writes what it does and who it is for, then judges its business fit (time, money, risk,
 customers) and its technical fit (stack, setup, hosting, upkeep, licence), the setup effort and a verdict.</li>
 <li><b>Rules on top.</b> "Worth it" only stands if the facts agree: a licence, an update in the last six months, a
@@ -4401,7 +4491,7 @@ def llms_txt():
               f"- [Overview]({SITE}/api/overview): topic counts and the projects rising this week.",
               f"- [MCP server]({SITE}/mcp): connect an AI assistant to Nextfit (Streamable HTTP, no key). Tools: search_projects, get_project, list_topics, spotted_early.",
               f"- [Spotted early]({SITE}/early): Worth it projects that kept growing after Nextfit found them, with their star count then and now.",
-              f"- [RSS]({SITE}/feed.xml): the newest reviews.", f"- [Sitemap]({SITE}/sitemap.xml): the main pages and the strongest project pages. Every reviewed project has a page at /p/<id>.", "",
+              f"- [RSS]({SITE}/feed.xml): the newest reviews.", f"- [Sitemap]({SITE}/sitemap.xml): the main pages, the strongest project pages and new projects whose files were checked. Every reviewed project has a page at /p/<id>.", "",
               "## Rules", "",
               "- \"Worth it\" only comes from a full review, and only stands with a licence, an update in the last six months, a reasonable setup and medium or high confidence.",
               "- A GitHub repo whose OpenSSF Scorecard security score is below 3 out of 10 is at most \"Maybe\".",
@@ -4493,9 +4583,9 @@ def tested_page():
 
 def sitemap():
     ran = list(tested.RESULTS)
-    rows = db().execute(f"""SELECT * FROM items WHERE worded_at IS NOT NULL AND ((verdict='worth' AND stars>=?) OR id IN ({','.join('?' * len(ran))}))
+    rows = db().execute(f"""SELECT * FROM items WHERE worded_at IS NOT NULL AND ((verdict='worth' AND stars>=?) OR json_extract(health, '$.code.found') IS NOT NULL OR id IN ({','.join('?' * len(ran))}))
                             ORDER BY score DESC""", (STRONG_STARS, *ran)).fetchall()
-    rows = [r for r in rows if strong(out_item(r))]
+    rows = [r for r in rows if offered(out_item(r))]
     urls = "".join(f"<url><loc>{SITE}/p/{html.escape(urllib.parse.quote(r['id'], safe=':/'))}</loc><lastmod>{r['worded_at'][:10]}</lastmod></url>" for r in rows)
     topics = "".join(f"<url><loc>{SITE}/t/{t[0]}</loc><changefreq>hourly</changefreq></url>" for t in TOPICS)
     topics += "".join(f"<url><loc>{SITE}/u/{u[0]}</loc><changefreq>hourly</changefreq></url>" for u in USES)
