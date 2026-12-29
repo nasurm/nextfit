@@ -37,6 +37,12 @@ def newsletter():
     import newsletter as nl
     return nl
 
+
+def instead():
+    """Older projects being shared again, and whether there is a better option now (instead.py)."""
+    import instead as m
+    return m
+
 STATE = os.environ.get("STATE_DIRECTORY", "data")
 DB = os.path.join(STATE, "tophub.db")
 if os.path.exists(os.path.join(STATE, "scout.db")) and not os.path.exists(DB):
@@ -278,6 +284,7 @@ def setup():
     reguard()
     track_spotted()
     newsletter().setup()
+    instead().setup()
 
 
 def meta(k, v=None):
@@ -2096,6 +2103,10 @@ def cycle():
         check_sources()  # new projects' own files: what their pages show, and which of them Google is offered
     except Exception as e:
         errors.append(f"source checks: {e}")
+    try:
+        instead().run()  # older projects being shared again, next to their closest rivals
+    except Exception as e:
+        errors.append(f"instead: {e}")
     t = now()
     meta("at", iso(t))
     meta("next", iso(t + timedelta(seconds=EVERY)))
@@ -2902,8 +2913,8 @@ def closest(q, count, skip=None):
 def similar(item_id, count=6):
     """The projects closest in meaning to this one (kept until the catalog's vectors change)."""
     vs = vectors()
-    if item_id in vs["sim"]:
-        return vs["sim"][item_id]
+    if (item_id, count) in vs["sim"]:
+        return vs["sim"][item_id, count]
     try:
         q = vs["m"][vs["ids"].index(item_id)]
     except ValueError:
@@ -2911,7 +2922,7 @@ def similar(item_id, count=6):
     ids = [i for score, i in closest(q, count, skip=item_id) if score > 0.5]
     if len(vs["sim"]) > 5000:
         vs["sim"].clear()
-    vs["sim"][item_id] = ids
+    vs["sim"][item_id, count] = ids
     return ids
 
 
@@ -4681,6 +4692,8 @@ def sitemap():
     urls = "".join(f"<url><loc>{SITE}/p/{html.escape(urllib.parse.quote(r['id'], safe=':/'))}</loc><lastmod>{r['worded_at'][:10]}</lastmod></url>" for r in rows)
     topics = "".join(f"<url><loc>{SITE}/t/{t[0]}</loc><changefreq>hourly</changefreq></url>" for t in TOPICS)
     topics += "".join(f"<url><loc>{SITE}/u/{u[0]}</loc><changefreq>hourly</changefreq></url>" for u in USES)
+    if instead().live():
+        topics += f"<url><loc>{SITE}/instead</loc><changefreq>daily</changefreq></url>" + "".join(f"<url><loc>{html.escape(instead().url(o))}</loc><lastmod>{o['at']}</lastmod></url>" for o in instead().shown())
     return f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>{SITE}/</loc><changefreq>hourly</changefreq></url><url><loc>{SITE}/skills</loc><changefreq>daily</changefreq></url><url><loc>{SITE}/prompts</loc><changefreq>monthly</changefreq></url><url><loc>{SITE}/tokens</loc><changefreq>monthly</changefreq></url><url><loc>{SITE}/stack</loc><changefreq>monthly</changefreq></url><url><loc>{SITE}/early</loc><changefreq>daily</changefreq></url><url><loc>{SITE}/tested</loc><changefreq>weekly</changefreq></url><url><loc>{SITE}/about</loc><changefreq>monthly</changefreq></url><url><loc>{SITE}/contact</loc></url><url><loc>{SITE}/privacy</loc></url>{topics}{urls}</urlset>'
 
 
@@ -4728,7 +4741,7 @@ def migrate_old_shelf():
 
 # ---------- the server ----------
 
-PLAIN_PAGES = {"/skills", "/prompts", "/tokens", "/stack", "/tested", "/early", "/about", "/contact", "/privacy"}
+PLAIN_PAGES = {"/skills", "/prompts", "/tokens", "/stack", "/tested", "/early", "/instead", "/about", "/contact", "/privacy"}
 
 
 def tidy_path(path):
@@ -4856,6 +4869,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, {"items": [{"id": i, **t} for i, t in tested.RESULTS.items()]})
             if path == "/ads.txt":
                 return self.send(200, ads_txt(), "text/plain; charset=utf-8", "public, max-age=86400")
+            if path == "/instead" and instead().live():
+                return self.send(200, instead().index_page(), "text/html; charset=utf-8", "public, max-age=1800")
+            if path.startswith("/instead/") and instead().live():
+                o = instead().one(urllib.parse.unquote(path[9:]))
+                if o:
+                    return self.send(200, instead().page(o), "text/html; charset=utf-8", "public, max-age=1800")
             if path in ("/early", "/early/"):
                 return self.send(200, early_page(), "text/html; charset=utf-8", "public, max-age=1800")
             if path in ("/about", "/about/"):
@@ -4971,6 +4990,11 @@ if __name__ == "__main__":
         new = embed([item_text(r) for r in rows], timeout=300) or []
         sims = [sum(a * b for a, b in zip(n, struct.unpack(f"<{DIMS}f", r["v"]))) for n, r in zip(new, rows)]
         print(json.dumps({"compared": len(sims), "min": min(sims, default=0), "mean": sum(sims) / max(1, len(sims))}))
+    elif sys.argv[1:] == ["instead-examples"]:  # make some comparisons now and list them, for the owner to look at
+        print(instead().examples())
+    elif sys.argv[1:2] == ["instead-live"] and sys.argv[2:] in (["on"], ["off"]):
+        meta("instead-live", "1" if sys.argv[2] == "on" else "0")
+        print("instead: " + ("live" if instead().live() else "off"))
     elif sys.argv[1:] == ["briefings"]:  # one pass of the delivery path, now
         print(json.dumps(newsletter().run_briefings(), indent=1))
     elif sys.argv[1:] == ["once"]:

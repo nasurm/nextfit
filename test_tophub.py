@@ -1249,3 +1249,107 @@ assert not call("search_projects", {"limit": "3", "topic": ""})["isError"]  # cl
 _srv.shutdown()
 print("ok")
 
+
+# ---------- look at this instead (instead.py): the rules, the checks on the model's answer, the pages and the opener ----------
+swp = tophub.instead()
+_old = tophub.iso(tophub.now() - timedelta(days=900))
+
+
+def tool(full, stars=8000, gain=500, verdict="worth", pushed=None):
+    reviewed("gh:" + full, "ops", verdict=verdict)
+    day = lambda n: (tophub.now() - timedelta(days=n)).strftime("%Y-%m-%d")
+    with tophub.lock:
+        tophub.db().execute("UPDATE items SET source='github', kind='proven', stars=?, hist=?, created=?, pushed=?, readme_len=5000, about='Edits PDF files', health='{}' WHERE id=?",
+                            (stars, json.dumps({day(6): stars - gain, day(0): stars}), _old[:10], (pushed or tophub.iso(tophub.now()))[:10], "gh:" + full))
+        tophub.db().commit()
+    return tophub.item("gh:" + full)
+
+
+hyped = tool("big/pdfold")
+rival = tool("other/pdfnew", 9000, 10)
+assert swp.surging(hyped) and not swp.surging(rival)
+assert not swp.surging({**hyped, "week": None}) and not swp.surging({**hyped, "created": tophub.iso(tophub.now())[:10]})
+assert not swp.surging({**hyped, "stars": 800000})  # 500 a week is a slow week for that one
+assert swp.good_rival(rival, hyped)
+assert not swp.good_rival(tool("copycat/pdfold", 9000, 10), hyped)      # the same name: a lookalike
+assert not swp.good_rival(tool("big/pdfaddon", 9000, 10), hyped)       # the same owner
+assert not swp.good_rival(tool("tiny/pdfx", 40, 1), hyped)             # nobody uses it
+assert not swp.good_rival(tool("meh/pdfy", 9000, 10, verdict="maybe"), hyped)
+assert not swp.good_rival(tool("stale/pdfz", 9000, 10, pushed=tophub.iso(tophub.now() - timedelta(days=200))), hyped)
+assert not swp.good_rival({**rival, "source_check": {"warning": "a copy"}}, hyped)
+assert swp.candidates(5)[0]["id"] == "gh:big/pdfold"
+
+READ = {"big/pdfold": "PdfOld needs a server. It can sign documents with your own certificate and run scripts. " + "More words here. " * 40,
+        "other/pdfnew": "PdfNew runs entirely in your browser, so files never leave your device. Merge up to 20 files. " + "More words here. " * 40}
+tophub.gh_readme = lambda full: READ.get(full, "")
+good = {"outcome": "switch", "rival": "gh:other/pdfnew", "why": "It runs entirely in your browser, so there is no server to set up.",
+        "proof": "runs entirely in your browser, so files never leave your device", "stay_if": "Stay with pdfold if you need to sign documents with your own certificate.",
+        "stay_proof": "sign documents with your own certificate"}
+yes = {"same_job": True, "true": True, "only_there": True, "problem": ""}
+
+
+def said(*answers):
+    left = [json.dumps(a) for a in answers]
+    return lambda prompt: left.pop(0)
+
+
+got = swp.compare(hyped, [rival], said(good, yes))
+assert got[:2] == ("switch", "gh:other/pdfnew") and got[2]["stay_if"] == "need to sign documents with your own certificate", got
+for change, why in [({"proof": "works offline on every phone ever made"}, "not in"), ({"why": "It is far more popular and has a modern look."}, "praise"),
+                    ({"why": "It merges up to 500 files in one go for you."}, "number"), ({"rival": "gh:made/up"}, "not offered"),
+                    ({"outcome": "none"}, "nothing"), ({"stay_proof": "runs entirely in your browser"}, "not in"), ({"why": None}, "missing")]:
+    r = swp.compare(hyped, [rival], said({**good, **change}, yes))
+    assert r[0] == "none" and why in r[2]["turned_away"], (change, r)
+for no in ("same_job", "true", "only_there"):  # any doubt in the second look: nothing is shown
+    assert swp.compare(hyped, [rival], said(good, {**yes, no: False}))[0] == "none"
+assert swp.compare(hyped, [rival], said(good, {**yes, "true": "yes"}))[0] == "none"
+
+# an hour's run: a model failure saves nothing; a good answer is kept and not asked again
+_ep, _ask, _riv = tophub.llm_endpoint, tophub.ask, swp.rivals
+tophub.llm_endpoint = lambda: ["ep"]
+swp.rivals = lambda of: [rival] if of["id"] == "gh:big/pdfold" else []
+
+
+def broken(ep, prompt):
+    raise ValueError("busy")
+
+
+tophub.ask = broken
+assert swp.run(1) == 0 and not tophub.db().execute("SELECT 1 FROM swaps").fetchone()
+answers = said(good, yes)
+tophub.ask = lambda ep, prompt: answers(prompt)
+assert swp.run(1) == 1 and "gh:big/pdfold" not in [c["id"] for c in swp.candidates(9)]
+tophub.llm_endpoint, tophub.ask, swp.rivals = _ep, _ask, _riv
+
+# the pages: escaped, linked, honest, never ads; the sitemap only knows them once they are live
+o = swp.one("gh:BIG/pdfold")
+pg = swp.page(o)
+assert "Look at pdfnew" in pg and "Stay with" in pg and "We didn't run them" in pg.replace("&#x27;", "'") and "adsbygoogle" not in pg
+assert swp.title(o).startswith("Everyone's sharing") and swp.title({**o, "of": {**hyped, "week": 1}}).startswith("Using pdfold?")
+assert "<script>" not in swp.page({**o, "why": "<script>x</script>"})
+assert "pdfold" in swp.index_page() and "/instead" not in tophub.sitemap()
+
+# the opener: nothing until live (the admins' preview aside), then once per reader, for the topics they follow
+nl.mail_via = lambda: ""
+with tophub.lock:
+    rid = tophub.db().execute("""INSERT INTO subscribers(email, interests, level, newsletter, frequency, created_at, confirmed_at, updated_at, subscribed_at)
+                                 VALUES('swap@x.co', '["ops"]', 'practical', 1, 'weekly', ?, ?, ?, ?)""", (tophub.iso(tophub.now()),) * 4).lastrowid
+    tophub.db().commit()
+rs = nl.subscriber(rid)
+rp = nl.pick_for(rs)
+assert rp and nl.opener(rs, rp) is None and nl.opener(rs, rp, preview=True)["rival"]["id"] == "gh:other/pdfnew"
+tophub.meta("instead-live", "1")
+assert "/instead/gh:big/pdfold" in tophub.sitemap()
+op = nl.opener(rs, rp)
+assert "gh:other/pdfnew" not in [i["id"] for _, i in nl.without(rp, op)]
+s_, b_, t_, _ = nl.render(rs, nl.without(rp, op), 1, swap=op)
+assert "Everyone&#x27;s sharing" in b_ and "Look at instead: pdfnew" in b_ and "Look at instead: pdfnew" in t_ and "Stay with pdfold if you need to sign" in t_
+assert "Look at instead" not in nl.render(rs, rp, 1)[1]
+assert nl.run_briefings(only=rid)["held"] == 1
+assert nl.opener(rs, rp) is None and "gh:other/pdfnew" not in [i["id"] for _, i in nl.pick_for(rs)]  # said once
+assert swp.for_reader(rs, {}, set(), nl.fits, {"web"}) is None                                         # not their topic
+assert swp.for_reader(rs, {"gh:big/pdfold": "using"}, set(), nl.fits, {"web"})["using"]               # but they use it
+assert swp.for_reader(rs, {"gh:other/pdfnew": "using"}, set(), nl.fits, {"ops"}) is None              # they moved already
+tool("other/pdfnew", 9000, 10, verdict="maybe")                                                        # the rival's verdict fell
+assert swp.one("gh:big/pdfold") is None and swp.shown() == []
+print("ok")
