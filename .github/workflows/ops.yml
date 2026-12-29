@@ -7,6 +7,8 @@ name: Ops
 #   preview-briefing: each admin gets a preview of their next edition, marked [Preview], not recorded as delivered
 #   rereview:       the projects in cards/rereview.txt reviewed again through a Claude Message Batch (half price);
 #                   the next hourly cycle saves the new cards
+#   instead-examples: compare older projects being shared again with their rivals, and list the results in this log
+#   instead-live on / instead-live off: show those comparisons to readers (briefing and /instead), or stop
 on:
   workflow_dispatch:
     inputs:
@@ -14,7 +16,7 @@ on:
         description: What to run
         required: true
         type: choice
-        options: [preview-briefing, first-briefing, briefings, rereview]
+        options: [preview-briefing, first-briefing, briefings, rereview, instead-examples, instead-live on, instead-live off]
 
 concurrency:
   group: deploy
@@ -38,5 +40,5 @@ jobs:
           set -euo pipefail
           cd /opt/apps/nextfit/production/src/deploy
           if ! docker info >/dev/null 2>&1; then docker() { sudo -n "$(command -v docker)" "$@"; }; fi
-          docker compose exec -T tophub python -u /app/tophub.py "$1"
+          docker compose exec -T tophub python -u /app/tophub.py "$@"
           EOF
