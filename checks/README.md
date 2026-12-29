@@ -1,13 +1,15 @@
-# Checks: models and datasets, tried for real
+# Checks: models, datasets and tools, tried for real
+
+## Models and datasets
 
 Runs on Kaggle as private notebooks, under their own names. **Models and datasets only**: Kaggle's
 [acceptable use](https://www.kaggle.com/aup) bars "activity unrelated to ML data science", so GitHub projects are never
 tested there. Its [terms](https://www.kaggle.com/terms) also ask for personal, non-commercial use: keep ads off the
 results page. The owner knows a risk to the Kaggle account remains.
 
-**What is picked** (`run.py pick`, set before any result was seen): the first 10 of each in Nextfit's own order that are
+**What is picked** (`run.py pick`, set before any result was seen): the first 10 of each (then the next 20 not yet tested) in Nextfit's own order that are
 open without a request and fit.
-- Models: text generation, transformers, at most 5B parameters, not a draft model for another one.
+- Models: text generation, transformers, at most 5B parameters, not GGUF files, not a draft model for another one.
 - Datasets: at most 3 GB and 1,000 files.
 
 **What is measured**
@@ -27,3 +29,19 @@ open without a request and fit.
 2026-12-08). Read the results, confirm anything surprising from the raw files (`recount.py` does it for the first ones),
 copy `out/<kind>/results.jsonl` to `tested/<kind>.jsonl` and write what you confirmed into `tested/notes.json`.
 The automatic checks alone missed all three surprises of the first ten datasets: the hand check is part of the test.
+
+## Tools
+
+`python checks/tools_check.py` installs popular GitHub tools on your own computer, never on Kaggle, so their pages may carry
+ads. It needs Docker and nothing else. With no names it runs every recipe that has no result yet; `tools_check.py rich duckdb`
+runs those again, and the later line counts.
+
+- **What is picked**: well-known tools in the catalog whose main job can be tried in under a minute from the package their
+  README installs (PyPI or npm), with no key, GPU, browser or internet. Each has a recipe in `recipes.py`: three small jobs
+  and the text the answer must contain, written before the first run. A tool that fails stays listed.
+- **What is measured**: size, how many packages come along, the known security advisories for exactly those
+  versions (osv.dev), and the three jobs, run after the network is cut. The install time is
+  kept in the raw results but not shown: it changed fourfold between two runs, with the connection.
+- **The box**: a fresh container for each tool, without root, folders or variables of this computer, with capped memory,
+  processors and processes, removed afterwards. While a tool installs it can reach the internet.
+- A job that fails may be the recipe's fault. Read the output in `tested/tools.jsonl` before publishing it.

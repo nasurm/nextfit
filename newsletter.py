@@ -117,6 +117,10 @@ CREATE TABLE IF NOT EXISTS recommendations (
   PRIMARY KEY (subscriber_id, item_id)   -- one delivery per subscriber and project, ever
 );
 CREATE INDEX IF NOT EXISTS recs_at ON recommendations(created_at);
+CREATE TABLE IF NOT EXISTS swap_sends (  -- the comparison each edition opened with (instead.py): one a subscriber and project, ever
+  subscriber_id INTEGER NOT NULL, item_id TEXT NOT NULL, briefing_id INTEGER NOT NULL, created_at TEXT NOT NULL,
+  PRIMARY KEY (subscriber_id, item_id)
+);
 CREATE TABLE IF NOT EXISTS feedback (
   id INTEGER PRIMARY KEY, subscriber_id INTEGER NOT NULL, item_id TEXT NOT NULL, created_at TEXT NOT NULL,
   action TEXT NOT NULL,               -- saved | tried | using | not_relevant | cleared ; the latest row is the state
@@ -666,6 +670,8 @@ def pick_for(s, pool=None, at=None):
     sent = db().execute("""SELECT i.id, i.name, i.source FROM recommendations r JOIN items i ON i.id = r.item_id
                            WHERE r.subscriber_id=?""", (s["id"],)).fetchall()
     gone = {r["id"] for r in sent} | {r["item_id"] for r in db().execute("SELECT DISTINCT item_id FROM feedback WHERE subscriber_id=?", (s["id"],))}
+    gone |= {r["rival"] for r in db().execute("""SELECT s.rival FROM swap_sends x JOIN swaps s ON s.id = x.item_id
+                                                 WHERE x.subscriber_id=? AND s.outcome='switch'""", (s["id"],))}  # already pointed to in an opener
     gone_families = {family(r) for r in sent}
     tastes = taste(s["id"])
     interests = set(json.loads(s["interests"] or "[]"))
@@ -812,7 +818,24 @@ def tuned(s):
                        TUNE_SOURCES[pref(s, "sources")], TUNE_LICENCE[pref(s, "licence")]])
 
 
-def render(s, picks, bid, sample=False):
+def opener(s, picks, sample=False, preview=False):
+    """The comparison that opens this edition (instead.py), or None. Its rival is not repeated among the picks."""
+    m = hub.instead()
+    if not (m.live() or preview):
+        return None
+    if sample:
+        return next((o for o in m.shown() if o["outcome"] == "switch" and m.surging(o["of"])), None)
+    sent = {r["item_id"] for r in db().execute("SELECT item_id FROM swap_sends WHERE subscriber_id=?", (s["id"],))}
+    states = {i: r["action"] for i, r in item_states(s["id"]).items()}
+    return m.for_reader(s, states, sent, fits, set(json.loads(s["interests"] or "[]")))
+
+
+def without(picks, swap):
+    """The picks without the opener's own rival, unless it is the only one."""
+    return [p for p in picks if not swap or p[1]["id"] != swap["rival"]["id"]] or picks
+
+
+def render(s, picks, bid, sample=False, swap=None):
     """The briefing: a short, personal invitation to the site. A warm headline, a scan list when there are several, then
     each discovery with a name, what it does in a sentence, why it fits this person, its verdict, and one clear way to the
     full review on Nextfit. The review itself (fit, confidence, health, commands) stays on the site. The footer says what
@@ -910,6 +933,27 @@ def render(s, picks, bid, sample=False):
             body += card(it, first)
             order.append(it)
             first = False
+    swap_row, swap_text = "", ""
+    if swap:
+        m = hub.instead()
+        of, rival, switch = swap["of"], swap["rival"], swap["outcome"] == "switch"
+        a, page = name_of(of), "/instead/" + urllib.parse.quote(of["id"], safe=":/") if sample else m.url(swap)
+        label = "You use this" if swap.get("using") else "Everyone's sharing"
+        week = f" · +{short(of['week'])} stars this week" if of.get("week") and not swap.get("using") else ""
+        head = f"Look at instead: {name_of(rival)}" if switch else "Still a good choice"
+        tail = (f"Stay with {a} if you", swap["stay_if"] + ".") if switch else (
+            "Compared with", ", ".join(name_of(i) for i in swap["seen"] if i["id"] != of["id"]) + ".")
+        swap_row = f'''
+<tr><td style="padding:4px 0 8px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FFFFFF;border:2px solid {accent};border-radius:16px"><tr><td style="padding:16px 20px">
+  <div style="font-size:13px;line-height:1.5;color:{muted}">{e(label)}: <b style="color:{ink2}">{e(a)}</b>{e(week)}</div>
+  <a href="{e(page)}" style="display:block;padding:4px 0;font-size:21px;line-height:1.25;font-weight:800;color:{ink};text-decoration:none;letter-spacing:-.01em">{e(head)}</a>
+  <div style="font-size:15px;line-height:1.5;color:{ink2}">{e(swap["why"])}</div>
+  <div style="font-size:14px;line-height:1.5;color:{ink2};padding:8px 0 0"><b style="color:{ink}">{e(tail[0])}</b> {e(tail[1])}</div>
+  <div style="font-size:12.5px;line-height:1.5;color:{muted};padding:10px 0 0"><a href="{e(page)}" style="color:{accent};font-weight:700;text-decoration:none">See the comparison &rarr;</a> &nbsp;Automatic, from their public pages.</div>
+</td></tr></table>
+</td></tr>'''
+        swap_text = f"{label}: {a}{week}\n{head}\n{swap['why']}\n{tail[0]} {tail[1]}\nSee the comparison: {page}\n\n"
     n = len(picks)
     top = name_of(picks[0][1])
     headline = f"Your {n} picks {period}" if n > 1 else f"Your pick {period}"
@@ -954,6 +998,7 @@ def render(s, picks, bid, sample=False):
   <div style="font-size:15px;line-height:1.5;color:{ink};padding:6px 0 0">{e(sub)}</div>
   <div style="font-size:13.5px;line-height:1.55;color:{muted};padding:6px 0 0">New on GitHub and Hugging Face, each judged <b style="color:{green}">Worth it</b> in a full review. Open one to see how it fits your stack, what setup takes and how to try it.</div>
 </td></tr>
+{swap_row}
 {toc}
 {body}
 <tr><td style="padding:10px 0 0">
@@ -974,7 +1019,7 @@ def render(s, picks, bid, sample=False):
         texts.append(f"{name_of(it)} (Worth it" + "".join(f", {x.lower()}" for x in tags) + f")\n{teaser(it['what'])}\n"
                      + (f"Why this one: {why}\n" if why else "") + f"Read the review: {go(it)}\n")
     scan = ("In this issue:\n" + "".join(f"{i}. {name_of(it)}\n" for i, it in enumerate(order, 1)) + "\n") if n >= 3 else ""
-    text = (f"Nextfit · {headline}\n{sub}\n\n" + scan + "\n".join(texts)
+    text = (f"Nextfit · {headline}\n{sub}\n\n" + swap_text + scan + "\n".join(texts)
             + f"\nTuned to you: {tune}\nChange it: {manage}\nUnsubscribe: {unsub}\n"
             + (f"To keep these in your inbox, add {sender_address()} to your contacts.\n" if sender_address() else ""))
     headers = {"List-Unsubscribe": f"<{hub.SITE}/api/unsubscribe?t={token({'s': s['id'], 'a': 'unsub'})}>", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"}
@@ -1006,12 +1051,14 @@ def run_briefings(at=None, only=None):
                 db().commit()
             summary["skipped"] += 1
             continue
+        swap = opener(s, picks)
+        picks = without(picks, swap)
         with hub.lock:
             cur = db().execute("INSERT INTO briefings(subscriber_id, created_at, status, frequency, level, items) VALUES(?,?,?,?,?,?)",
                                (s["id"], t, "building", s["frequency"], level_of(s), len(picks)))
             bid = cur.lastrowid
             db().commit()
-        subject, body, text, headers = render(s, picks, bid)
+        subject, body, text, headers = render(s, picks, bid, swap=swap)
         fresh = subscriber(s["id"])  # unsubscribe wins, even one made a moment ago
         if not fresh or not fresh["newsletter"] or fresh["unsubscribed_at"]:
             with hub.lock:
@@ -1031,6 +1078,8 @@ def run_briefings(at=None, only=None):
             if status in ("sent", "held"):  # delivered (or held for delivery): never again to this subscriber
                 db().executemany("INSERT OR IGNORE INTO recommendations(subscriber_id, item_id, briefing_id, created_at, relevance) VALUES(?,?,?,?,?)",
                                  [(s["id"], it["id"], bid, t, rel) for rel, it in picks])
+                if swap:
+                    db().execute("INSERT OR IGNORE INTO swap_sends(subscriber_id, item_id, briefing_id, created_at) VALUES(?,?,?,?)", (s["id"], swap["of"]["id"], bid, t))
             db().commit()
         summary[status] += 1
         if status in ("failed", "bounced"):
@@ -1088,7 +1137,8 @@ def preview_briefing():
         if not picks:
             out[s["id"]] = "nothing qualifies"
             continue
-        subject, body, text, headers = render(s, picks, None)
+        swap = opener(s, picks, preview=True)  # admins see it before it is live
+        subject, body, text, headers = render(s, without(picks, swap), None, swap=swap)
         ok, err = send_mail(email, "[Preview] " + subject, body, text, headers) if mail_via() else (False, "no email provider configured")
         out[s["id"]] = {"items": len(picks), "sent": ok, "error": err or None}
     print(json.dumps(out), flush=True)
@@ -1116,7 +1166,8 @@ def sample_briefing():
         picks.append((0, it))
         if len(picks) == SAMPLE_N:
             break
-    html_body = render(s, picks, None, sample=True)[1] if picks else None
+    swap = opener(s, picks, sample=True)
+    html_body = render(s, without(picks, swap), None, sample=True, swap=swap)[1] if picks else None
     _sample.update(t=time.time(), html=html_body)
     return html_body
 

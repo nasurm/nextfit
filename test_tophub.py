@@ -812,6 +812,20 @@ assert t["hf:o/a"]["state"] == "ok" and t["hf:o/a"]["answers"] == {"sum": False,
 assert t["hf:o/b"]["state"] == "failed" and t["hf:o/b"]["en"] == "Needs a newer library." and t["hf:o/b"]["by_hand"]
 assert "did not run" in tophub.badge_svg({"verdict": "worth", "tested": t["hf:o/b"]}, test=True)
 assert "not tested yet" in tophub.badge_svg({"verdict": "worth"}, test=True)
+_ran = t["hf:o/a"]
+_m = tested.measured(_ran)
+assert "What we measured" in _m and "31.4 tokens a second" in _m and tested.measured(None) == "" and tested.measured(t["hf:o/b"]) == ""
+_job = {"en": "adds up", "ar": "يجمع", "ok": True, "out": "<b>3"}
+with open(os.path.join(d, "t.jsonl"), "w", encoding="utf-8") as f:
+    for i, jobs in (("gh:o/t", [_job, {**_job, "ok": False, "en": "reads"}]), ("gh:o/u", [_job])):
+        f.write(json.dumps({"id": i, "sort": "tool", "tested_at": "2026-12-28", "image": "x", "installs": ["t"], "version": "1.2", "install_s": 4.2, "size_mb": 9.6, "packages": 2,
+                            "advisories": {"dep": ["GHSA-1"]}, "jobs": jobs}) + chr(10))
+    f.write(json.dumps({"id": "gh:o/v", "sort": "tool", "tested_at": "2026-12-28", "installs": ["v"], "install_s": 1, "error": "no"}) + chr(10))
+_t = tested.load(d)
+assert [_t[i]["state"] for i in ("gh:o/t", "gh:o/u", "gh:o/v")] == ["partly", "ok", "failed"] and "Did not: reads." in _t["gh:o/t"]["en"]
+_m = tested.measured(_t["gh:o/t"])
+assert "What we asked it to do" in _m and "&lt;b&gt;3" in _m and "1 for these versions, in dep" in _m and tested.measured(_t["gh:o/v"]) == ""
+assert tested.ads(None) and tested.ads(_t["gh:o/t"]) and not tested.ads(_ran)  # Kaggle's results never sit beside ads
 page = tophub.tested_page()
 assert "%%" not in page and "adsbygoogle" not in page  # no ads where the Kaggle runs are shown
 # share cards: a real PNG of the right size, and each project's page points at its own
@@ -988,6 +1002,7 @@ assert tophub.was_dropped(_pid) and not tophub.was_dropped("gh:nobody/never-was"
 # About, Contact and Privacy: their own pages, linked at the foot of every page the server draws (not twice)
 _st, _, _body = _get("/about")
 assert _st == 200 and "How a review is made" in _body and "No person reviews them" in _body and _body.count('class="site-links"') == 1
+assert _body.index('class="site-links"') < _body.index("</main>")  # inside the page's margins
 _st, _, _body = _get("/contact")
 assert _st == 200 and "nassirmajed.sa" in _body and 'class="site-links"' in _body
 _st, _, _body = _get("/p/gh:nobody/never-was")
@@ -1005,6 +1020,229 @@ _c = http.client.HTTPConnection("127.0.0.1", _srv.server_address[1], timeout=20)
 _c.request("GET", "/mcp", headers={"Accept": "text/event-stream"})
 _r = _c.getresponse(); _r.read(); _c.close()
 assert _r.status == 405 and _r.getheader("Allow") == "POST"
+# no family bar (Zadia, Lab) on Nextfit's pages: the owner hid it
+for _p in ("/", "/prompts", "/tokens", "/stack", "/skills"):
+    assert "/bar.js" not in _get(_p)[2], _p
+# HEAD: the same status and headers as GET, no body; never runs a link that acts when opened
+for _p, _want in (("/", 200), ("/ads.txt", 200), ("/robots.txt", 200), ("/about", 200), ("/nope", 404), ("/go", 405), ("/unsubscribe", 405)):
+    _c = http.client.HTTPConnection("127.0.0.1", _srv.server_address[1], timeout=20)
+    _c.request("HEAD", _p)
+    _r = _c.getresponse()
+    assert _r.status == _want and _r.read() == b"", (_p, _r.status)
+    assert _want == 405 or int(_r.getheader("Content-Length")) > 0, _p
+    _c.close()
+# only strong project pages go to Google (index and sitemap) and carry ads; the rest stay open to everyone else
+_one = {"tested": None, "worded": True, "verdict": "worth", "confidence": "high", "stars": tophub.STRONG_STARS, "run": ["x"], "health": [1, 2, 3, 4]}
+assert tophub.strong(_one) and tophub.strong({**_one, "verdict": "not", "stars": 0, "tested": {"state": "ok"}})
+for _k, _v in (("worded", False), ("verdict", "maybe"), ("confidence", "medium"), ("stars", tophub.STRONG_STARS - 1), ("run", []), ("health", [1, 2, 3])):
+    assert not tophub.strong({**_one, _k: _v}), _k
+_pid = tophub.db().execute("SELECT id FROM items WHERE worded_at IS NOT NULL ORDER BY id LIMIT 1").fetchone()[0]
+_was, _stars = tophub.strong, tophub.STRONG_STARS
+try:
+    tophub.db().execute("UPDATE items SET verdict='worth' WHERE id=?", (_pid,)); tophub.db().commit()
+    tophub.STRONG_STARS = 0
+    for _good in (True, False):
+        tophub.strong = lambda it: _good
+        _page, _map = _get("/p/" + urllib.parse.quote(_pid, safe=":/"))[2], _get("/sitemap.xml")[2]
+        assert ("adsbygoogle" in _page) == _good and ('name="googlebot" content="noindex, follow"' in _page) != _good
+        assert (f"/p/{_pid}</loc>" in _map) == _good and "/t/ai</loc>" in _map
+        assert 'name="robots"' not in _page  # Bing and the AI assistants' search engines keep every page
+finally:
+    tophub.strong, tophub.STRONG_STARS = _was, _stars
+# source checks: a repo's own files, read without running them
+import source
+assert source.locked("package-lock.json", '{"packages": {"": {"version": "1.0.0"}, "node_modules/a/node_modules/@b/c": {"version": "2.0.0"}, "node_modules/l": {"link": true}}}') == {("@b/c", "2.0.0")}
+assert source.locked("package-lock.json", '{"dependencies": {"a": {"version": "1.0.0", "dependencies": {"b": {"version": "2.0.0"}}}}}') == {("a", "1.0.0"), ("b", "2.0.0")}
+assert source.locked("pnpm-lock.yaml", "packages:\n\n  '@b/c@2.0.0':\n    x: 1\n\n  /a@1.0.0(z@3.0.0):\n") == {("@b/c", "2.0.0"), ("a", "1.0.0")}
+assert source.locked("yarn.lock", '"@b/c@^2.0.0", "@b/c@~2":\n  version "2.0.1"\n\na@^1:\n  version: 1.0.0\n') == {("@b/c", "2.0.1"), ("a", "1.0.0")}
+assert source.locked("uv.lock", '[[package]]\nname="me"\nversion="0.1"\nsource={editable="."}\n[[package]]\nname="a"\nversion="1.0"\nsource={registry="https://pypi.org/simple"}') == {("a", "1.0")}
+assert source.locked("Cargo.lock", '[[package]]\nname="me"\nversion="0.1.0"\n[[package]]\nname="a"\nversion="1.0.0"\nsource="registry+https://x"') == {("a", "1.0.0")}
+assert source.locked("requirements.txt", "a==1.0\nb>=2\n# c==3\nd[x]==4.1 ; python_version > '3'\n") == {("a", "1.0"), ("d", "4.1")}
+assert source.locked("go.mod", "module github.com/me/x\nrequire github.com/a/b v1.2.3\nrequire (\n\tgolang.org/x/net v0.1.0 // indirect\n)\nreplace github.com/q/r => github.com/s/t v9.9.9\n") == {("github.com/a/b", "1.2.3"), ("golang.org/x/net", "0.1.0")}
+assert source.locked("package-lock.json", "[]") == source.locked("uv.lock", "{{") == set()
+
+
+def _scan(files, texts=None, vulns=()):
+    def get(url, headers=None, data=None, timeout=20):
+        if "osv.dev" in url:
+            return {"results": [{"vulns": [{"id": "GHSA-1"}]} if q["package"]["name"] in vulns else {} for q in json.loads(data)["queries"]]}
+        return {"tree": [{"path": p, "type": "blob", "size": 10} for p in files]}
+    return source.scan("o/r", get, lambda url, timeout=0: (texts or {})[url].encode(), {}, lambda full, p: p)
+
+
+_ok = _scan(["LICENSE", "src/a.py", "tests/test_a.py", "package.json", "requirements.txt"],
+            {"package.json": '{"scripts": {"postinstall": "<script>node x</script>"}}', "requirements.txt": "a==1\nb==2"}, vulns=("a",))
+_said = {a: v for a, v, _ in source.lines(_ok)}
+assert _said["Known vulnerabilities"] == "1 of the 2 package versions it pins has a known advisory: a 1" and "postinstall runs" in _said["Runs on install"], _said
+assert source.sound(_ok, "not") and not source.sound(_scan(["README.md", "a.rs", "b.go"]), "maybe") and source.sound(_scan(["README.md", "index.html"]), "worth")
+assert not source.sound(_scan(["Makefile", "setup.exe"]), "maybe") and "Ready-made files" in {a for a, *_ in source.lines(_scan(["setup.exe"]))}
+for _f in (["assets/Click-dark.svg", "assets/Click-light.svg", "files/cli.rs", "Makefile"], [".github/tnUMWFzZuNwMlyh", "files/button.png", "index.html"]):
+    assert not source.sound(_scan(_f), "worth") and "Don't run" in source.lines(_scan(_f))[0][1], _f
+assert not source.sound(_scan(["README.md", "a/__init__.py", "index.html", "requirements.txt"], {"requirements.txt": ""}), "not")
+assert not source.copied_page([".github/CODEOWNERS", "files/button.png"]) and _scan([]) is None
+# the hourly pass: a check is stored and kept when the next one fails; the page and the sitemap follow it, without ads
+_row = tophub.db().execute("SELECT * FROM items WHERE id LIKE 'gh:%' AND worded_at IS NOT NULL ORDER BY id LIMIT 1").fetchone()
+_sid, _keep = _row["id"], (source.scan, tophub.confidence)
+tophub.db().execute("UPDATE items SET kind='rising', stars=5, verdict='not', card=json_set(card, '$.verdict', 'not') WHERE id=?", (_sid,)); tophub.db().commit()
+_url = "/p/" + urllib.parse.quote(_sid, safe=":/")
+_fake = _scan([".github/tnUMWFzZuNwMlyh", "files/button.png", "index.html"])
+try:
+    tophub.confidence = lambda r, h: ("medium", "")
+    assert 'name="googlebot"' in _get(_url)[2] and f"{_url}</loc>" not in _get("/sitemap.xml")[2]
+    source.scan = lambda full, *a: _ok
+    assert tophub.check_sources() >= 1 and tophub.check_sources() == 0  # not again until its next day
+    _page = _get(_url)[2]
+    assert "What we found in its files" in _page and "&lt;script&gt;node x" in _page and "<script>node x" not in _page
+    assert 'name="googlebot"' not in _page and "adsbygoogle" not in _page and f"{_url}</loc>" in _get("/sitemap.xml")[2]
+    assert "code" not in tophub.health_for_model(dict(tophub.db().execute("SELECT * FROM items WHERE id=?", (_sid,)).fetchone()))
+    _again = "UPDATE items SET health=json_set(health, '$.code.next', '2020-01-01')"
+    source.scan = lambda full, *a: _fake
+    tophub.db().execute(_again); tophub.db().commit(); tophub.check_sources()
+    _page = _get(_url)[2]
+    assert "Likely a fake" in _page and "Try it locally" not in _page and 'name="googlebot"' in _page and f"{_url}</loc>" not in _get("/sitemap.xml")[2]
+    source.scan = lambda full, *a: _ok
+    tophub.db().execute(_again); tophub.db().commit(); tophub.check_sources()
+    tophub.db().execute(_again); tophub.db().commit()
+
+    def _down(*a):
+        raise OSError("no answer")
+    source.scan = _down
+    assert tophub.check_sources() == 0 and "What we found in its files" in _get(_url)[2]
+    tophub.confidence = lambda r, h: ("low", "")
+    assert 'name="googlebot"' in _get(_url)[2]
+finally:
+    source.scan, tophub.confidence = _keep
+# a tested project's page is offered to Google with its measurements, and never carries ads
+_real = tophub.item
+tophub.item = lambda i: {**_real(i), "tested": _ran} if i == _pid else _real(i)
+try:
+    _page = _get("/p/" + urllib.parse.quote(_pid, safe=":/"))[2]
+    assert "What we measured" in _page and "adsbygoogle" not in _page and 'name="googlebot"' not in _page
+finally:
+    tophub.item = _real
+# one address a page: a slash too many, capitals or a topic without its /t are sent to it, with their query
+for _p, _want in (("/t/ai/", "/t/ai"), ("/t/AI", "/t/ai"), ("/ai?x=1", "/t/ai?x=1"), ("/privacy/", "/privacy"), ("/About/", "/about"), ("/U/Data", "/u/data")):
+    assert _get(_p)[:2] == (301, tophub.SITE + _want), _p
+for _p, _want in (("/", 200), ("/t/ai", 200), ("/skills", 200), ("/mcp/", 200), ("/t/nope", 404), ("//evil.example/", 404)):
+    assert _get(_p)[:2] == (_want, None), _p
+# MCP: a project the catalog lacks is never answered with another one, and a bad argument says what is wrong
+_feed, tophub.feed = tophub.feed, lambda params, addr="?": {"items": [{"id": _pid, "name": tophub.item(_pid)["name"]}]}
+try:
+    for _q in ("gh:nobody/none-xyz", "nobody/none-xyz", "hf:nobody/none", "https://github.com/nobody/none-xyz", "zzqqxx"):
+        assert call("get_project", {"project": _q})["structuredContent"] == {"found": False}, _q
+    assert call("get_project", {"project": _pid.split("/")[-1]})["structuredContent"]["id"] == _pid  # plain words still open it
+finally:
+    tophub.feed = _feed
+assert call("get_project", {"project": _pid.upper()})["structuredContent"]["id"] == _pid
+for _n, _a, _say in (("search_projects", {"limit": "abc"}, "limit must be a whole number"), ("search_projects", {"topic": "bogus"}, "topic must be one of: ai"),
+                     ("get_project", {}, "project is required"), ("get_project", {"project": 5}, "project must be text")):
+    _r = call(_n, _a)
+    assert _r["isError"] and _say in _r["content"][0]["text"], (_n, _a)
+assert not call("search_projects", {"limit": "3", "topic": ""})["isError"]  # clients that send "3" or an empty field still work
 _srv.shutdown()
 print("ok")
 
+
+# ---------- look at this instead (instead.py): the rules, the checks on the model's answer, the pages and the opener ----------
+swp = tophub.instead()
+_old = tophub.iso(tophub.now() - timedelta(days=900))
+
+
+def tool(full, stars=8000, gain=500, verdict="worth", pushed=None):
+    reviewed("gh:" + full, "ops", verdict=verdict)
+    day = lambda n: (tophub.now() - timedelta(days=n)).strftime("%Y-%m-%d")
+    with tophub.lock:
+        tophub.db().execute("UPDATE items SET source='github', kind='proven', stars=?, hist=?, created=?, pushed=?, readme_len=5000, about='Edits PDF files', health='{}' WHERE id=?",
+                            (stars, json.dumps({day(6): stars - gain, day(0): stars}), _old[:10], (pushed or tophub.iso(tophub.now()))[:10], "gh:" + full))
+        tophub.db().commit()
+    return tophub.item("gh:" + full)
+
+
+hyped = tool("big/pdfold")
+rival = tool("other/pdfnew", 9000, 10)
+assert swp.surging(hyped) and not swp.surging(rival)
+assert not swp.surging({**hyped, "week": None}) and not swp.surging({**hyped, "created": tophub.iso(tophub.now())[:10]})
+assert not swp.surging({**hyped, "stars": 800000})  # 500 a week is a slow week for that one
+assert swp.good_rival(rival, hyped)
+assert not swp.good_rival(tool("copycat/pdfold", 9000, 10), hyped)      # the same name: a lookalike
+assert not swp.good_rival(tool("big/pdfaddon", 9000, 10), hyped)       # the same owner
+assert not swp.good_rival(tool("tiny/pdfx", 40, 1), hyped)             # nobody uses it
+assert not swp.good_rival(tool("meh/pdfy", 9000, 10, verdict="maybe"), hyped)
+assert not swp.good_rival(tool("stale/pdfz", 9000, 10, pushed=tophub.iso(tophub.now() - timedelta(days=200))), hyped)
+assert not swp.good_rival({**rival, "source_check": {"warning": "a copy"}}, hyped)
+assert swp.candidates(5)[0]["id"] == "gh:big/pdfold"
+
+READ = {"big/pdfold": "PdfOld needs a server. It can sign documents with your own certificate and run scripts. " + "More words here. " * 40,
+        "other/pdfnew": "PdfNew runs entirely in your browser, so files never leave your device. Merge up to 20 files. " + "More words here. " * 40}
+tophub.gh_readme = lambda full: READ.get(full, "")
+good = {"outcome": "switch", "rival": "gh:other/pdfnew", "why": "It runs entirely in your browser, so there is no server to set up.",
+        "proof": "runs entirely in your browser, so files never leave your device", "stay_if": "Stay with pdfold if you need to sign documents with your own certificate.",
+        "stay_proof": "sign documents with your own certificate"}
+yes = {"same_job": True, "true": True, "only_there": True, "problem": ""}
+
+
+def said(*answers):
+    left = [json.dumps(a) for a in answers]
+    return lambda prompt: left.pop(0)
+
+
+got = swp.compare(hyped, [rival], said(good, yes))
+assert got[:2] == ("switch", "gh:other/pdfnew") and got[2]["stay_if"] == "need to sign documents with your own certificate", got
+for change, why in [({"proof": "works offline on every phone ever made"}, "not in"), ({"why": "It is far more popular and has a modern look."}, "praise"),
+                    ({"why": "It merges up to 500 files in one go for you."}, "number"), ({"rival": "gh:made/up"}, "not offered"),
+                    ({"outcome": "none"}, "nothing"), ({"stay_proof": "runs entirely in your browser"}, "not in"), ({"why": None}, "missing")]:
+    r = swp.compare(hyped, [rival], said({**good, **change}, yes))
+    assert r[0] == "none" and why in r[2]["turned_away"], (change, r)
+for no in ("same_job", "true", "only_there"):  # any doubt in the second look: nothing is shown
+    assert swp.compare(hyped, [rival], said(good, {**yes, no: False}))[0] == "none"
+assert swp.compare(hyped, [rival], said(good, {**yes, "true": "yes"}))[0] == "none"
+
+# an hour's run: a model failure saves nothing; a good answer is kept and not asked again
+_ep, _ask, _riv = tophub.llm_endpoint, tophub.ask, swp.rivals
+tophub.llm_endpoint = lambda: ["ep"]
+swp.rivals = lambda of: [rival] if of["id"] == "gh:big/pdfold" else []
+
+
+def broken(ep, prompt):
+    raise ValueError("busy")
+
+
+tophub.ask = broken
+assert swp.run(1) == 0 and not tophub.db().execute("SELECT 1 FROM swaps").fetchone()
+answers = said(good, yes)
+tophub.ask = lambda ep, prompt: answers(prompt)
+assert swp.run(1) == 1 and "gh:big/pdfold" not in [c["id"] for c in swp.candidates(9)]
+tophub.llm_endpoint, tophub.ask, swp.rivals = _ep, _ask, _riv
+
+# the pages: escaped, linked, honest, never ads; the sitemap only knows them once they are live
+o = swp.one("gh:BIG/pdfold")
+pg = swp.page(o)
+assert "Look at pdfnew" in pg and "Stay with" in pg and "We didn't run them" in pg.replace("&#x27;", "'") and "adsbygoogle" not in pg
+assert swp.title(o).startswith("Everyone's sharing") and swp.title({**o, "of": {**hyped, "week": 1}}).startswith("Using pdfold?")
+assert "<script>" not in swp.page({**o, "why": "<script>x</script>"})
+assert "pdfold" in swp.index_page() and "/instead" not in tophub.sitemap()
+
+# the opener: nothing until live (the admins' preview aside), then once per reader, for the topics they follow
+nl.mail_via = lambda: ""
+with tophub.lock:
+    rid = tophub.db().execute("""INSERT INTO subscribers(email, interests, level, newsletter, frequency, created_at, confirmed_at, updated_at, subscribed_at)
+                                 VALUES('swap@x.co', '["ops"]', 'practical', 1, 'weekly', ?, ?, ?, ?)""", (tophub.iso(tophub.now()),) * 4).lastrowid
+    tophub.db().commit()
+rs = nl.subscriber(rid)
+rp = nl.pick_for(rs)
+assert rp and nl.opener(rs, rp) is None and nl.opener(rs, rp, preview=True)["rival"]["id"] == "gh:other/pdfnew"
+tophub.meta("instead-live", "1")
+assert "/instead/gh:big/pdfold" in tophub.sitemap()
+op = nl.opener(rs, rp)
+assert "gh:other/pdfnew" not in [i["id"] for _, i in nl.without(rp, op)]
+s_, b_, t_, _ = nl.render(rs, nl.without(rp, op), 1, swap=op)
+assert "Everyone&#x27;s sharing" in b_ and "Look at instead: pdfnew" in b_ and "Look at instead: pdfnew" in t_ and "Stay with pdfold if you need to sign" in t_
+assert "Look at instead" not in nl.render(rs, rp, 1)[1]
+assert nl.run_briefings(only=rid)["held"] == 1
+assert nl.opener(rs, rp) is None and "gh:other/pdfnew" not in [i["id"] for _, i in nl.pick_for(rs)]  # said once
+assert swp.for_reader(rs, {}, set(), nl.fits, {"web"}) is None                                         # not their topic
+assert swp.for_reader(rs, {"gh:big/pdfold": "using"}, set(), nl.fits, {"web"})["using"]               # but they use it
+assert swp.for_reader(rs, {"gh:other/pdfnew": "using"}, set(), nl.fits, {"ops"}) is None              # they moved already
+tool("other/pdfnew", 9000, 10, verdict="maybe")                                                        # the rival's verdict fell
+assert swp.one("gh:big/pdfold") is None and swp.shown() == []
+print("ok")

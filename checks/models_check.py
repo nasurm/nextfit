@@ -3,7 +3,7 @@
 import json, os, re, shutil, subprocess, sys, time
 
 NAMES = []  # filled in by run.py
-AUTHORS = {}  # filled in by run.py for the second pass: {name: {"pip": versions its authors name, "subfolder": weights they load}}
+AUTHORS = {}  # filled in by run.py for the second pass: {name: {"pip": versions its authors name, "subfolder": weights they load, "prefix": text before the chat}}
 OUT = "/kaggle/working/results.jsonl"
 CACHE = "/tmp/hf"
 LIMIT = 1200     # seconds a model, download included
@@ -48,13 +48,14 @@ def check(name, own_code, sub=""):
     t = time.time()
     tok = AutoTokenizer.from_pretrained(path, trust_remote_code=own_code)
     cls = AutoModelForCausalLM
+    auto = {"torch_dtype" if tuple(map(int, transformers.__version__.split(".")[:2])) < (4, 56) else "dtype": "auto"}  # renamed in 4.56
     try:
-        model = cls.from_pretrained(path, dtype="auto", device_map={"": dev}, trust_remote_code=own_code, **({"subfolder": sub} if sub else {}))
+        model = cls.from_pretrained(path, **auto, device_map={"": dev}, trust_remote_code=own_code, **({"subfolder": sub} if sub else {}))
     except ValueError as e:
         if "Unrecognized configuration class" not in str(e):
             raise
         from transformers import AutoModelForImageTextToText  # text models kept in a text-and-image class
-        model = AutoModelForImageTextToText.from_pretrained(path, dtype="auto", device_map={"": dev}, trust_remote_code=own_code)
+        model = AutoModelForImageTextToText.from_pretrained(path, **auto, device_map={"": dev}, trust_remote_code=own_code)
     model.eval()
     r["load_s"], r["dtype"] = round(time.time() - t, 1), str(model.dtype).replace("torch.", "")
     r["chat"] = bool(tok.chat_template)
@@ -62,7 +63,9 @@ def check(name, own_code, sub=""):
     sync = torch.cuda.synchronize if dev == 0 else (lambda: None)
 
     def ask(text, **how):
-        if r["chat"]:
+        if r["chat"] and os.environ.get("PREFIX"):  # the authors put this token before the chat template's own text
+            x = tok(os.environ["PREFIX"] + tok.apply_chat_template([{"role": "user", "content": text}], add_generation_prompt=True, tokenize=False), return_tensors="pt", add_special_tokens=False)
+        elif r["chat"]:
             x = tok.apply_chat_template([{"role": "user", "content": text}], add_generation_prompt=True, return_tensors="pt", return_dict=True)
         else:
             x = tok(text, return_tensors="pt")
@@ -108,6 +111,7 @@ if __name__ == "__main__":
     for name in NAMES:
         t, r, tries = time.time(), None, []
         how, mine = AUTHORS.get(name), dict(env)
+        mine.update({"PREFIX": how["prefix"]} if how and how.get("prefix") else {})
         if how and how["pip"]:  # the authors' versions, in a folder of their own in front of the newest ones
             shutil.rmtree("/tmp/pins", ignore_errors=True)
             p = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--target", "/tmp/pins", *[x for x in how["pip"] if not x.startswith("accelerate")]], capture_output=True, text=True)

@@ -1,26 +1,33 @@
 {
  "models": [
-  "LiquidAI/LFM3-1.7B",
-  "XHToken/Spark-X2.6-4B",
-  "microsoft/Aion-1.0-Instruct-2.3B",
-  "KRAFTON/Raon-1-nano",
-  "allenai/olmicro-2.7b-base",
-  "MinimaLabs/KLM-1.6-Chat",
-  "alesha-pro/I-Deleted-Linux-ZeroApp-2B",
-  "Akahsizrr/voltron-1.1-mini",
-  "AuroraAI-Research/Aurora2-400M-A20M",
-  "allenai/DR-Tulu2-4B"
+  "nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-BF16",
+  "Nanbeige/Nanbeige4.3-3B",
+  "nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-NVFP4",
+  "vaultpls/LFM3-1.7B-Looped",
+  "ai-forever/OrbitLM-1.8B-Thinking",
+  "gustavecortal/PhiloLM",
+  "argilla/Llama-3.2-1B-Instruct-APIGen-FC-v0.1"
  ],
  "datasets": [
-  "fka/prompts.chat",
-  "Anthropic/hh-rlhf",
-  "Angais/pixel-art-atlas-1.4m",
-  "google/multimodal-knowledge-agent",
-  "poseljacob/tweet-human-vs-ai-v5",
-  "Jackrong/Qwen3.8-Flash-Next-Distill",
-  "zai-org/LongAlign-10k",
-  "LiquidAI/audio-fc",
-  "reflection/iris-safety-evals",
-  "openai/gdpval"
+  "aimar00/OpenFrontier-10K",
+  "openai/gsm8k",
+  "NousResearch/hermes-function-calling-v1",
+  "DSFFGFG456/fable-5-coding-and-debugging-traces",
+  "Anthropic/EconomicIndex",
+  "ccore/ThreeJS-3D-Scenes-v2",
+  "MoreThought/Fable-5.1-Max-Reasoning-Filtered-10000x",
+  "akhilaaa3/qwen4-35b-looped-vs-stock-eval",
+  "ccore/CCORE-Web-Designs",
+  "ccore/ThreeJS-3D-GLB-Assets",
+  "harness-hub/UltraCyber",
+  "mlabonne/harmful_behaviors",
+  "cfahlgren1/oneshot-3d-bench",
+  "weightspacelabs/theta-embeddings",
+  "swunicorn/ugc-script-arena-v1",
+  "nvidia/Nemotron-Personas-Malaysia",
+  "austin-starks/nexustrade-aurora-executor-v1",
+  "HuggingFaceSwarms/antbench",
+  "HuggingFaceSwarms/FineSwarms-Math",
+  "ccore/ThreeJS-3D-Scenes"
  ]
 }

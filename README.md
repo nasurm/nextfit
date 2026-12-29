@@ -61,21 +61,30 @@ cycles rewrite them within the daily review limit.
 **Search** covers the whole catalog (SQLite full-text search). When it finds fewer than five, Nextfit asks GitHub and
 Hugging Face directly, adds what they return and reviews those first (a few lookups a minute per visitor).
 
-Every reviewed project has its own page at `/p/<id>` for search engines, listed in `/sitemap.xml`; `/feed.xml` is an
+Every reviewed project has its own page at `/p/<id>`. Only the strongest (`strong()`: run by Nextfit, or Worth it with high confidence and `NEXTFIT_STRONG_STARS`, 10,000 stars by default) carry ads. Those and new GitHub projects with a sound source check (`offered()`) are listed in `/sitemap.xml` and open to Google; `/feed.xml` is an
 RSS feed of the newest reviews.
+
+**Source checks** (`source.py`): each hour up to `NEXTFIT_SOURCE_PER_HOUR` (120) new, reviewed GitHub projects have their files read, never run: contents, ready-made programs, install
+scripts, tests, and known vulnerabilities (osv.dev) in the package versions their lock files pin. Repeated every 30 days. Copied download pages get a warning and stay out of Google.
 
 - **Share cards**: each project page's link preview is its own 1200×630 card (`/og/<id>.png`) with the name, the
   verdict, the reason and the facts. It is drawn by the server with the standard library alone, from
   `brand/og-kit.bin` (Manrope's letters, the logo and the verdict pills, baked by `tools/build_og_kit.py`).
 - **Spotted early** (`/early`): Worth it projects that kept growing after Nextfit first found them, with their star count
   then and now. Counting starts the first time a project is seen (for older ones, at the oldest count kept).
+- **Look at this instead** (`/instead`, `instead.py`): when a project over a year old is being passed around again (5,000+
+  stars, 100+ of them this week, at 1.2 times its usual pace) or a reader marked it "Already using", Nextfit compares it with
+  the closest Worth it rivals. The model must quote the README line behind each claim, code checks the quotes and numbers,
+  and a second question tries to prove the answer wrong; any doubt and nothing is shown. At most 12 a day. One opens each
+  briefing, once per reader and project. No ads on these pages. **Off until switched on**: Ops → `instead-examples` makes some and lists
+  them, `instead-live on` shows them to readers, `instead-live off` stops.
 - **MCP server** (`https://nextfit.dev/mcp`, Streamable HTTP, read-only, no key): `search_projects`, `get_project`,
   `list_topics` and `spotted_early`, for Claude, ChatGPT, Cursor and other MCP clients. Answers link each project's page.
 - **README badge** (`/badge/<id>.svg`) and the **browser extension** in `extension/`, which shows the verdict on GitHub and
   Hugging Face pages.
-- **Tested by Nextfit** (`/tested`, data at `/api/tested`): models and datasets that were downloaded and run, not only read
-  about. Three views: surprises (what their pages leave out), model boards (fastest, lightest, most right answers) and
-  datasets; failures stay listed. A tested project shows it in the list, under its verdict and on its page, and has a README
+- **Tested by Nextfit** (`/tested`, data at `/api/tested`): models, datasets and tools that were downloaded and run, not
+  only read about. Four views: surprises (what their pages leave out), model boards (fastest, lightest, most right
+  answers), datasets and tools (three small jobs each, with the network cut); failures stay listed. A tested project shows it in the list, under its verdict and on its page, and has a README
   badge (`/badge/<id>.svg?show=tested`). "Tested" means it ran that day, not that it is safe. How: [checks/](checks/README.md).
 - **IndexNow**: after each hour's reviews, Bing and the other IndexNow engines are told about the new pages.
 
