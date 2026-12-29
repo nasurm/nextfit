@@ -55,6 +55,7 @@ services:
       - ../tour:/app/tour:ro
       - ../labs:/app/labs:ro  # the labs' engines and the family bar, copied from nasurm/lab
       - ../cards:/app/cards:ro
+      - ../source.py:/app/source.py:ro
       - ../tested.py:/app/tested.py:ro
       - ../writeups.py:/app/writeups.py:ro  # Nextfit's take: facts, prompt and check shared with the Kaggle batch
       - ../tested.html:/app/tested.html:ro

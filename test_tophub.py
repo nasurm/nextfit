@@ -1156,6 +1156,69 @@ try:
         assert 'name="robots"' not in _page  # Bing and the AI assistants' search engines keep every page
 finally:
     tophub.strong, tophub.STRONG_STARS = _was, _stars
+# source checks: a repo's own files, read without running them
+import source
+assert source.locked("package-lock.json", '{"packages": {"": {"version": "1.0.0"}, "node_modules/a/node_modules/@b/c": {"version": "2.0.0"}, "node_modules/l": {"link": true}}}') == {("@b/c", "2.0.0")}
+assert source.locked("package-lock.json", '{"dependencies": {"a": {"version": "1.0.0", "dependencies": {"b": {"version": "2.0.0"}}}}}') == {("a", "1.0.0"), ("b", "2.0.0")}
+assert source.locked("pnpm-lock.yaml", "packages:\n\n  '@b/c@2.0.0':\n    x: 1\n\n  /a@1.0.0(z@3.0.0):\n") == {("@b/c", "2.0.0"), ("a", "1.0.0")}
+assert source.locked("yarn.lock", '"@b/c@^2.0.0", "@b/c@~2":\n  version "2.0.1"\n\na@^1:\n  version: 1.0.0\n') == {("@b/c", "2.0.1"), ("a", "1.0.0")}
+assert source.locked("uv.lock", '[[package]]\nname="me"\nversion="0.1"\nsource={editable="."}\n[[package]]\nname="a"\nversion="1.0"\nsource={registry="https://pypi.org/simple"}') == {("a", "1.0")}
+assert source.locked("Cargo.lock", '[[package]]\nname="me"\nversion="0.1.0"\n[[package]]\nname="a"\nversion="1.0.0"\nsource="registry+https://x"') == {("a", "1.0.0")}
+assert source.locked("requirements.txt", "a==1.0\nb>=2\n# c==3\nd[x]==4.1 ; python_version > '3'\n") == {("a", "1.0"), ("d", "4.1")}
+assert source.locked("go.mod", "module github.com/me/x\nrequire github.com/a/b v1.2.3\nrequire (\n\tgolang.org/x/net v0.1.0 // indirect\n)\nreplace github.com/q/r => github.com/s/t v9.9.9\n") == {("github.com/a/b", "1.2.3"), ("golang.org/x/net", "0.1.0")}
+assert source.locked("package-lock.json", "[]") == source.locked("uv.lock", "{{") == set()
+
+
+def _scan(files, texts=None, vulns=()):
+    def get(url, headers=None, data=None, timeout=20):
+        if "osv.dev" in url:
+            return {"results": [{"vulns": [{"id": "GHSA-1"}]} if q["package"]["name"] in vulns else {} for q in json.loads(data)["queries"]]}
+        return {"tree": [{"path": p, "type": "blob", "size": 10} for p in files]}
+    return source.scan("o/r", get, lambda url, timeout=0: (texts or {})[url].encode(), {}, lambda full, p: p)
+
+
+_ok = _scan(["LICENSE", "src/a.py", "tests/test_a.py", "package.json", "requirements.txt"],
+            {"package.json": '{"scripts": {"postinstall": "<script>node x</script>"}}', "requirements.txt": "a==1\nb==2"}, vulns=("a",))
+_said = {a: v for a, v, _ in source.lines(_ok)}
+assert _said["Known vulnerabilities"] == "1 of the 2 package versions it pins has a known advisory: a 1" and "postinstall runs" in _said["Runs on install"], _said
+assert source.sound(_ok, "not") and not source.sound(_scan(["README.md", "a.rs", "b.go"]), "maybe") and source.sound(_scan(["README.md", "index.html"]), "worth")
+assert not source.sound(_scan(["Makefile", "setup.exe"]), "maybe") and "Ready-made files" in {a for a, *_ in source.lines(_scan(["setup.exe"]))}
+for _f in (["assets/Click-dark.svg", "assets/Click-light.svg", "files/cli.rs", "Makefile"], [".github/tnUMWFzZuNwMlyh", "files/button.png", "index.html"]):
+    assert not source.sound(_scan(_f), "worth") and "Don't run" in source.lines(_scan(_f))[0][1], _f
+assert not source.sound(_scan(["README.md", "a/__init__.py", "index.html", "requirements.txt"], {"requirements.txt": ""}), "not")
+assert not source.copied_page([".github/CODEOWNERS", "files/button.png"]) and _scan([]) is None
+# the hourly pass: a check is stored and kept when the next one fails; the page and the sitemap follow it, without ads
+_row = tophub.db().execute("SELECT * FROM items WHERE id LIKE 'gh:%' AND worded_at IS NOT NULL ORDER BY id LIMIT 1").fetchone()
+_sid, _keep = _row["id"], (source.scan, tophub.confidence)
+tophub.db().execute("UPDATE items SET kind='rising', stars=5, verdict='not', card=json_set(card, '$.verdict', 'not') WHERE id=?", (_sid,)); tophub.db().commit()
+_url = "/p/" + urllib.parse.quote(_sid, safe=":/")
+_fake = _scan([".github/tnUMWFzZuNwMlyh", "files/button.png", "index.html"])
+try:
+    tophub.confidence = lambda r, h: ("medium", "")
+    assert 'name="googlebot"' in _get(_url)[2] and f"{_url}</loc>" not in _get("/sitemap.xml")[2]
+    source.scan = lambda full, *a: _ok
+    assert tophub.check_sources() >= 1 and tophub.check_sources() == 0  # not again until its next day
+    _page = _get(_url)[2]
+    assert "What we found in its files" in _page and "&lt;script&gt;node x" in _page and "<script>node x" not in _page
+    assert 'name="googlebot"' not in _page and "adsbygoogle" not in _page and f"{_url}</loc>" in _get("/sitemap.xml")[2]
+    assert "code" not in tophub.health_for_model(dict(tophub.db().execute("SELECT * FROM items WHERE id=?", (_sid,)).fetchone()))
+    _again = "UPDATE items SET health=json_set(health, '$.code.next', '2020-01-01')"
+    source.scan = lambda full, *a: _fake
+    tophub.db().execute(_again); tophub.db().commit(); tophub.check_sources()
+    _page = _get(_url)[2]
+    assert "Likely a fake" in _page and "Try it locally" not in _page and 'name="googlebot"' in _page and f"{_url}</loc>" not in _get("/sitemap.xml")[2]
+    source.scan = lambda full, *a: _ok
+    tophub.db().execute(_again); tophub.db().commit(); tophub.check_sources()
+    tophub.db().execute(_again); tophub.db().commit()
+
+    def _down(*a):
+        raise OSError("no answer")
+    source.scan = _down
+    assert tophub.check_sources() == 0 and "What we found in its files" in _get(_url)[2]
+    tophub.confidence = lambda r, h: ("low", "")
+    assert 'name="googlebot"' in _get(_url)[2]
+finally:
+    source.scan, tophub.confidence = _keep
 # a tested project's page is offered to Google with its measurements, and never carries ads
 _real = tophub.item
 tophub.item = lambda i: {**_real(i), "tested": _ran} if i == _pid else _real(i)
