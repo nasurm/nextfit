@@ -20,7 +20,7 @@ from datetime import timedelta
 
 import tophub as hub
 
-PER_DAY = int(os.environ.get("NEXTFIT_SWAPS_PER_DAY", "12"))  # projects compared a day, two model calls each at most
+PER_DAY = int(os.environ.get("NEXTFIT_SWAPS_PER_DAY", "0"))  # projects compared a day; 0: off (Dec 2026: the free model's comparisons were too often wrong)
 PER_HOUR = 2
 KEEP_DAYS = 30          # a comparison is made again after this, and not shown much longer
 OLD_DAYS = 365          # "older": on GitHub for over a year

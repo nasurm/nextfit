@@ -21,7 +21,7 @@ Standard library only. `python3 tophub.py serve` runs it (page at /, data under 
 Settings: TOPHUB_GITHUB_TOKEN (GitHub search 30 a minute instead of 10), GEMINI_API_KEY / GEMINI_MODEL, or the shared
 gateway TOPHUB_LLM_KEY / TOPHUB_LLM_URL / TOPHUB_LLM_MODEL, OLLAMA_URL; STATE_DIRECTORY for the database.
 """
-import base64, glob, hashlib, hmac, html, json, math, os, re, secrets, sqlite3, struct, sys, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request, zlib
+import base64, glob, gzip, hashlib, hmac, html, json, math, os, re, secrets, sqlite3, struct, sys, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request, zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -3278,6 +3278,17 @@ def track_spotted():
         db().commit()
 
 
+def picks_data(days=75):
+    """For testing the rule behind daily picks on the past: each new GitHub repo's dates, verdict and star history, and the ones
+    GitHub took down since. Public facts only, packed (gzip, base64) because it goes through a job's log. Reads, never writes."""
+    rows = db().execute("""SELECT id, created, first_seen, worded_at, verdict, stars, last_seen, tracked_at, tracked_stars, hist, lang, topic,
+                           licence_kind, readme_len, json_extract(health, '$.code.found.copied') AS code
+                           FROM items WHERE source='github' AND created >= ?""", (iso(now() - timedelta(days=days))[:10],)).fetchall()
+    out = {"at": iso(now()), "rows": [{**dict(r), "hist": json.loads(r["hist"] or "{}")} for r in rows],
+           "gone": [dict(r) for r in db().execute("SELECT id, at FROM gone")]}
+    return base64.b64encode(gzip.compress(json.dumps(out, separators=(",", ":")).encode())).decode()
+
+
 def spotted(limit=30):
     """Worth it projects that grew the most since Nextfit started counting them: at least 300 more stars (likes on
     Hugging Face) and a quarter more than then."""
@@ -4893,6 +4904,9 @@ if __name__ == "__main__":
         new = embed([item_text(r) for r in rows], timeout=300) or []
         sims = [sum(a * b for a, b in zip(n, struct.unpack(f"<{DIMS}f", r["v"]))) for n, r in zip(new, rows)]
         print(json.dumps({"compared": len(sims), "min": min(sims, default=0), "mean": sum(sims) / max(1, len(sims))}))
+    elif sys.argv[1:] == ["picks-data"]:
+        packed = picks_data()
+        print("\n".join("DATA " + packed[i:i + 4000] for i in range(0, len(packed), 4000)))
     elif sys.argv[1:] == ["instead-examples"]:  # make some comparisons now and list them, for the owner to look at
         print(instead().examples())
     elif sys.argv[1:2] == ["instead-live"] and sys.argv[2:] in (["on"], ["off"]):

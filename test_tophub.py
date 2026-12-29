@@ -1189,8 +1189,16 @@ _srv.shutdown()
 print("ok")
 
 
+# the export behind the test of daily picks: public facts of new GitHub repos, nothing about the owner or readers
+import base64, gzip
+data = json.loads(gzip.decompress(base64.b64decode(tophub.picks_data())))
+assert data["rows"] and all(r["id"].startswith("gh:") for r in data["rows"])
+assert set(data["rows"][0]) == {"id", "created", "first_seen", "worded_at", "verdict", "stars", "last_seen", "tracked_at", "tracked_stars", "hist", "lang", "topic", "licence_kind", "readme_len", "code"}
+
 # ---------- look at this instead (instead.py): the rules, the checks on the model's answer, the pages and the opener ----------
 swp = tophub.instead()
+assert swp.PER_DAY == 0  # off by default
+swp.PER_DAY = 12
 _old = tophub.iso(tophub.now() - timedelta(days=900))
 
 
