@@ -1267,6 +1267,23 @@ assert swp.run(1) == 0 and not tophub.db().execute("SELECT 1 FROM swaps").fetcho
 answers = said(good, yes)
 tophub.ask = lambda ep, prompt: answers(prompt)
 assert swp.run(1) == 1 and "gh:big/pdfold" not in [c["id"] for c in swp.candidates(9)]
+with tophub.lock:  # today's results from older checks: the examples go through all of them, not just the first
+    kept = [tuple(r) for r in tophub.db().execute("SELECT id, at, outcome, rival, body FROM swaps")]
+    tophub.db().execute("DELETE FROM swaps")
+    tophub.db().commit()
+two = [{**hyped, "id": f"gh:old/{n}"} for n in "ab"]
+_cand, swp.candidates = swp.candidates, lambda n: [i for i in two if not any(swp.current(r) for r in tophub.db().execute("SELECT body FROM swaps WHERE id=?", (i["id"],)))][:n]
+for i in two:
+    swp.save(i["id"], "none", None, {})
+with tophub.lock:
+    tophub.db().execute("UPDATE swaps SET body='{}'")
+    tophub.db().commit()
+assert "2 turned away" in swp.examples()
+swp.candidates = _cand
+with tophub.lock:
+    tophub.db().execute("DELETE FROM swaps")
+    tophub.db().executemany("INSERT INTO swaps(id, at, outcome, rival, body) VALUES(?,?,?,?,?)", kept)
+    tophub.db().commit()
 tophub.llm_endpoint, tophub.ask, swp.rivals = _ep, _ask, _riv
 
 with tophub.lock:  # made under older checks: not shown, and made again
