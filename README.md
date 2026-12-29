@@ -60,8 +60,11 @@ workflow's `rereview` task, and the next hourly cycle saves the new cards.
 **Search** covers the whole catalog (SQLite full-text search). When it finds fewer than five, Nextfit asks GitHub and
 Hugging Face directly, adds what they return and reviews those first (a few lookups a minute per visitor).
 
-Every reviewed project has its own page at `/p/<id>`. Only the strongest (`strong()`: run by Nextfit, or Worth it with high confidence and `NEXTFIT_STRONG_STARS`, 10,000 stars by default) are listed in `/sitemap.xml`, indexed by Google and carry ads; `/feed.xml` is an
+Every reviewed project has its own page at `/p/<id>`. Only the strongest (`strong()`: run by Nextfit, or Worth it with high confidence and `NEXTFIT_STRONG_STARS`, 10,000 stars by default) carry ads. Those and new GitHub projects with a sound source check (`offered()`) are listed in `/sitemap.xml` and open to Google; `/feed.xml` is an
 RSS feed of the newest reviews.
+
+**Source checks** (`source.py`): each hour up to `NEXTFIT_SOURCE_PER_HOUR` (120) new, reviewed GitHub projects have their files read, never run: contents, ready-made programs, install
+scripts, tests, and known vulnerabilities (osv.dev) in the package versions their lock files pin. Repeated every 30 days. Copied download pages get a warning and stay out of Google.
 
 - **Share cards**: each project page's link preview is its own 1200×630 card (`/og/<id>.png`) with the name, the
   verdict, the reason and the facts. It is drawn by the server with the standard library alone, from
