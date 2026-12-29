@@ -725,12 +725,19 @@ def raw_gh(full, path):
 
 
 def gh_readme(full):
+    text = ""
     for name in ("README.md", "readme.md", "Readme.md", "README.rst", "README"):
         try:
-            return fetch(raw_gh(full, name), timeout=10)[:60000].decode("utf-8", "replace")
+            text = fetch(raw_gh(full, name), timeout=10)[:60000].decode("utf-8", "replace")
+            break
         except Exception:
             continue
-    return ""
+    if len(text) < 100:  # another name or folder (docs/README.md, README.MD), or a link to one: GitHub's API knows which it shows
+        try:
+            text = fetch(f"https://api.github.com/repos/{full}/readme", {**gh_headers(), "Accept": "application/vnd.github.raw+json"}, timeout=10)[:60000].decode("utf-8", "replace")
+        except Exception:
+            pass
+    return text
 
 
 def gh_files(full):
