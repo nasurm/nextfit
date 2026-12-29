@@ -71,6 +71,12 @@ scripts, tests, and known vulnerabilities (osv.dev) in the package versions thei
   `brand/og-kit.bin` (Manrope's letters, the logo and the verdict pills, baked by `tools/build_og_kit.py`).
 - **Spotted early** (`/early`): Worth it projects that kept growing after Nextfit first found them, with their star count
   then and now. Counting starts the first time a project is seen (for older ones, at the oldest count kept).
+- **Look at this instead** (`/instead`, `instead.py`): when a project over a year old is being passed around again (5,000+
+  stars, 100+ of them this week, at 1.2 times its usual pace) or a reader marked it "Already using", Nextfit compares it with
+  the closest Worth it rivals. The model must quote the README line behind each claim, code checks the quotes and numbers,
+  and a second question tries to prove the answer wrong; any doubt and nothing is shown. At most 12 a day. One opens each
+  briefing, once per reader and project. No ads on these pages. **Off until switched on**: Ops → `instead-examples` makes some and lists
+  them, `instead-live on` shows them to readers, `instead-live off` stops.
 - **MCP server** (`https://nextfit.dev/mcp`, Streamable HTTP, read-only, no key): `search_projects`, `get_project`,
   `list_topics` and `spotted_early`, for Claude, ChatGPT, Cursor and other MCP clients. Answers link each project's page.
 - **README badge** (`/badge/<id>.svg`) and the **browser extension** in `extension/`, which shows the verdict on GitHub and
