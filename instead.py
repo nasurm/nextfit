@@ -280,11 +280,11 @@ def examples(want=10, tries=24):
     cap, PER_DAY = PER_DAY, made_today() + tries
     try:
         for _ in range(tries):
-            if len(shown()) >= want or not candidates(1):
+            todo = candidates(1)
+            if len(shown()) >= want or not todo:
                 break
-            before = made_today()
             run(1)
-            if made_today() == before:  # the model is not answering
+            if candidates(1)[:1] and candidates(1)[0]["id"] == todo[0]["id"]:  # still waiting: the model is not answering
                 break
     finally:
         PER_DAY = cap
