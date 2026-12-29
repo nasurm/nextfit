@@ -57,6 +57,7 @@ services:
       - ../cards:/app/cards:ro
       - ../source.py:/app/source.py:ro
       - ../instead.py:/app/instead.py:ro
+      - ../daily.py:/app/daily.py:ro
       - ../tested.py:/app/tested.py:ro
       - ../tested.html:/app/tested.html:ro
       - ../tested:/app/tested:ro
