@@ -1218,13 +1218,13 @@ assert not swp.good_rival(tool("stale/pdfz", 9000, 10, pushed=tophub.iso(tophub.
 assert not swp.good_rival({**rival, "source_check": {"warning": "a copy"}}, hyped)
 assert swp.candidates(5)[0]["id"] == "gh:big/pdfold"
 
-READ = {"big/pdfold": "PdfOld needs a server. It can sign documents with your own certificate and run scripts. " + "More words here. " * 40,
-        "other/pdfnew": "PdfNew runs entirely in your browser, so files never leave your device. Merge up to 20 files. " + "More words here. " * 40}
+READ = {"big/pdfold": "PdfOld needs a server. It can sign documents with your own certificate and run scripts. " + "More words here. " * 90,
+        "other/pdfnew": "PdfNew runs entirely in your browser, so files never leave your device. Merge up to 20 files. " + "More words here. " * 90}
 tophub.gh_readme = lambda full: READ.get(full, "")
 good = {"outcome": "switch", "rival": "gh:other/pdfnew", "why": "It runs entirely in your browser, so there is no server to set up.",
         "proof": "runs entirely in your browser, so files never leave your device", "stay_if": "Stay with pdfold if you need to sign documents with your own certificate.",
         "stay_proof": "sign documents with your own certificate"}
-yes = {"same_job": True, "true": True, "only_there": True, "problem": ""}
+yes = {**dict.fromkeys(swp.SURE, True), "problem": ""}
 
 
 def said(*answers):
@@ -1239,9 +1239,18 @@ for change, why in [({"proof": "works offline on every phone ever made"}, "not i
                     ({"outcome": "none"}, "nothing"), ({"stay_proof": "runs entirely in your browser"}, "not in"), ({"why": None}, "missing")]:
     r = swp.compare(hyped, [rival], said({**good, **change}, yes))
     assert r[0] == "none" and why in r[2]["turned_away"], (change, r)
-for no in ("same_job", "true", "only_there"):  # any doubt in the second look: nothing is shown
+for no in swp.SURE:  # any doubt in the second look: nothing is shown
     assert swp.compare(hyped, [rival], said(good, {**yes, no: False}))[0] == "none"
 assert swp.compare(hyped, [rival], said(good, {**yes, "true": "yes"}))[0] == "none"
+assert got[2]["why"].endswith("set up.") and not got[2]["why"].endswith("..")
+# the first real batch hinted that one project had a backdoor its rival's README reported in copies of something else
+READ["other/pdfnew"] += " Prebuilt images published under someone/pdfnew contained an unauthenticated command-execution backdoor."
+for change in ({"proof": "contained an unauthenticated command-execution backdoor"}, {"why": "It removes the backdoor found in images of pdfold."}):
+    r = swp.compare(hyped, [rival], said({**good, **change}, yes))
+    assert r[0] == "none" and "unsafe" in r[2]["turned_away"], r
+asked = []
+swp.compare(hyped, [rival], lambda p: asked.append(p) or json.dumps(good if len(asked) == 1 else yes))
+assert "People are recommending big/pdfold" in asked[0] and "{A}" not in asked[0] and '"stay_proof_is_from": "big/pdfold"' in asked[1]
 
 # an hour's run: a model failure saves nothing; a good answer is kept and not asked again
 _ep, _ask, _riv = tophub.llm_endpoint, tophub.ask, swp.rivals
@@ -1259,6 +1268,14 @@ answers = said(good, yes)
 tophub.ask = lambda ep, prompt: answers(prompt)
 assert swp.run(1) == 1 and "gh:big/pdfold" not in [c["id"] for c in swp.candidates(9)]
 tophub.llm_endpoint, tophub.ask, swp.rivals = _ep, _ask, _riv
+
+with tophub.lock:  # made under older checks: not shown, and made again
+    keep = tophub.db().execute("SELECT body FROM swaps WHERE id='gh:big/pdfold'").fetchone()["body"]
+    tophub.db().execute("UPDATE swaps SET body=? WHERE id='gh:big/pdfold'", (json.dumps({**json.loads(keep), "v": 1}),))
+assert swp.one("gh:big/pdfold") is None and "gh:big/pdfold" in [c["id"] for c in swp.candidates(9)]
+with tophub.lock:
+    tophub.db().execute("UPDATE swaps SET body=? WHERE id='gh:big/pdfold'", (keep,))
+    tophub.db().commit()
 
 # the pages: escaped, linked, honest, never ads; the sitemap only knows them once they are live
 o = swp.one("gh:BIG/pdfold")
