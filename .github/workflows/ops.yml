@@ -9,6 +9,7 @@ name: Ops
 #                   the next hourly cycle saves the new cards
 #   instead-examples: compare older projects being shared again with their rivals, and list the results in this log
 #   picks-data:     new repos' star history, packed into this log, to test the daily picks on the past (reads only)
+#   daily-five:     today's five new repos picked now, if they are not yet
 #   instead-live on / instead-live off: show those comparisons to readers (briefing and /instead), or stop
 on:
   workflow_dispatch:
@@ -17,7 +18,7 @@ on:
         description: What to run
         required: true
         type: choice
-        options: [preview-briefing, first-briefing, briefings, rereview, instead-examples, instead-live on, instead-live off, picks-data]
+        options: [preview-briefing, first-briefing, briefings, rereview, instead-examples, instead-live on, instead-live off, picks-data, daily-five]
 
 concurrency:
   group: deploy
