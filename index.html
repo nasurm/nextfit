@@ -631,6 +631,7 @@ body:has(.nt-card) .ixt { display: none; }
   .hl > div { grid-template-columns: 18px 100px minmax(0, 1fr); }
   .viewing .project { overflow: visible; }
 }
+@media (max-width: 350px) { :root[lang="ar"] .acct-m:not(.on) span:last-child { display: none; } }
 @media (max-width: 380px) {
   .main { padding-inline: 12px; }
   .vseg button { font-size: 12px; padding: 0 6px; }
@@ -686,7 +687,7 @@ body:has(.nt-card) .ixt { display: none; }
         <button type="button" class="ibtn" id="how-link" data-i-title="how"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></svg></button>
         <a class="ibtn" href="feed.xml" data-i-title="rss"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a9 9 0 0 1 9 9" /> <path d="M4 4a16 16 0 0 1 16 16" /> <circle cx="5" cy="19" r="1" /></svg></a>
       </span>
-      <a class="acct acct-m" id="acct-m" href="account?signin=1"><span class="ini" aria-hidden="true"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="5" /> <path d="M20 21a8 8 0 0 0-16 0" /></svg><span data-i="sign_in">Sign in</span></a>
+      <a class="acct acct-m" id="acct-m" href="account?signin=1"><span class="ini" aria-hidden="true"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="5" /> <path d="M20 21a8 8 0 0 0-16 0" /></svg><span data-i="sign_in_m">Sign in</span></a>
     </div>
   </aside>
 
@@ -900,7 +901,7 @@ addEventListener("DOMContentLoaded", function () {
       filters: "Filters", use_case: "Use case", good_for: "Good for", top_for: "Top rated for {t}", rising_in: "Rising in {t}", top_rated_in: "Top rated in {t}", swipe_map: "Tap a part to see its projects", blocked: "Nextfit doesn't list adult, NSFW or uncensored projects.", live: "Updated {a} · {n} projects", cta_h: "Your own briefing", cta_p: "The best new tools for you, weekly by email.", cta_go: "Set up my briefing →", rising_here: "Rising this week here",
       now: "just now", min: "{n} min ago", hr: "{n} h ago", day_ago: "{n} d ago", today: "today", yesterday: "yesterday", days_ago: "{n} days ago", months_ago: "{n} months ago",
       unknown: "unknown",
-      acct: "Your Nextfit: briefing and saved projects", sign_in: "Sign in", account: "Your account", see_all: "See all {n} in {t}", rank: "Rising #{n}",
+      acct: "Your Nextfit: briefing and saved projects", sign_in: "Sign in", sign_in_m: "Sign in", account: "Your account", see_all: "See all {n} in {t}", rank: "Rising #{n}",
       pace_day: "{n} a day", pace_week: "+{n} this week", rising_tip: "Gaining {p} since it appeared {d}: the fastest-climbing new projects on {s}", about_me: "About me", inv_h: "Your own briefing, by email", inv_p: "The best new tools for you, rated Worth it: weekly, or daily or monthly if you like. Nothing when nothing new is worth it. Free, and you can unsubscribe anytime.", inv_sample: "See a sample", inv_go: "Set up my briefing", inv_no: "Not now",
       a_tried: "Tried", a_saved: "Save for later", a_using: "Already using", a_not_relevant: "Not relevant", noted: "Noted", cancel: "Cancel",
       nr_title: "Why isn't it relevant?", nr_p: "Tell us why and we'll send fewer like it.", nr_note: "Anything else? (optional)",
@@ -954,7 +955,7 @@ addEventListener("DOMContentLoaded", function () {
       filters: "تصفية", use_case: "حالة الاستخدام", good_for: "مناسب لـ", top_for: "الأعلى تقييمًا لـ{t}", rising_in: "الصاعد في {t}", top_rated_in: "الأعلى تقييمًا في {t}", swipe_map: "المس جزءًا لترى مشاريعه", blocked: "لا يعرض Nextfit المشاريع الإباحية أو غير الآمنة أو غير الخاضعة للرقابة.", live: "حُدّث {a} · {n} مشروع", cta_h: "الجديد بالبريد", cta_p: "أفضل الأدوات الجديدة لك، أسبوعيًا بالبريد.", cta_go: "جهز نشرتي الخاصة ←", rising_here: "صاعد هذا الأسبوع هنا",
       now: "الآن", min: "قبل {n} د", hr: "قبل {n} س", day_ago: "قبل {n} يوم", today: "اليوم", yesterday: "أمس", days_ago: "قبل {n} يوم", months_ago: "قبل {n} شهر",
       unknown: "غير معروف",
-      acct: "Nextfit الخاص بك: النشرة والمشاريع المحفوظة", sign_in: "تسجيل الدخول", account: "حسابك", see_all: "عرض الكل ({n}) في {t}", rank: "صاعد #{n}",
+      acct: "Nextfit الخاص بك: النشرة والمشاريع المحفوظة", sign_in: "تسجيل الدخول", sign_in_m: "دخول", account: "حسابك", see_all: "عرض الكل ({n}) في {t}", rank: "صاعد #{n}",
       pace_day: "{n} يوميًا", pace_week: "+{n} هذا الأسبوع", rising_tip: "يكسب {p} منذ ظهوره {d}: أسرع المشاريع الجديدة صعودًا على {s}", about_me: "عني", inv_h: "الجديد بالبريد", inv_p: "أفضل الأدوات الجديدة اللي تستاهل لك، أسبوعيًا أو يوميًا أو شهريًا لو تبي. وإذا ما فيه جديد يستاهل ما نرسل لك شي. مجاني تمامًا وتقدر تلغي الاشتراك بأي وقت.", inv_sample: "شوف مثال", inv_go: "جهز نشرتي الخاصة", inv_no: "ليس الآن",
       a_tried: "جرّبته", a_saved: "احفظه لاحقًا", a_using: "أستخدمه", a_not_relevant: "لا يهمني", noted: "سُجّل", cancel: "إلغاء",
       nr_title: "لماذا لا يهمك؟", nr_p: "أخبرنا بالسبب لنرسل لك أقل مما يشبهه.", nr_note: "شيء آخر؟ (اختياري)",
@@ -1720,7 +1721,7 @@ addEventListener("DOMContentLoaded", function () {
       a.classList.toggle("on", !!d.signed_in);
       a.href = d.signed_in ? "account" : "account?signin=1";
       a.querySelector(".ini").textContent = d.signed_in && d.me ? d.me.email.charAt(0) : "";
-      a.querySelector("span:last-child").textContent = t(d.signed_in ? "account" : "sign_in");
+      a.querySelector("span:last-child").textContent = t(d.signed_in ? "account" : id === "acct-m" ? "sign_in_m" : "sign_in");  // the phone bar takes the short Arabic word
       a.title = d.signed_in ? t("account") + ": " + d.me.email : t("sign_in");
     });
     if (d.signed_in && sel && document.body.classList.contains("viewing")) detail();
