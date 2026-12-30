@@ -21,7 +21,7 @@ Standard library only. `python3 tophub.py serve` runs it (page at /, data under 
 Settings: TOPHUB_GITHUB_TOKEN (GitHub search 30 a minute instead of 10), GEMINI_API_KEY / GEMINI_MODEL, or the shared
 gateway TOPHUB_LLM_KEY / TOPHUB_LLM_URL / TOPHUB_LLM_MODEL, OLLAMA_URL; STATE_DIRECTORY for the database.
 """
-import base64, glob, hashlib, hmac, html, json, math, os, re, secrets, sqlite3, struct, sys, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request, zlib
+import base64, glob, gzip, hashlib, hmac, html, json, math, os, re, secrets, sqlite3, struct, sys, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request, zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -41,6 +41,12 @@ def newsletter():
 def instead():
     """Older projects being shared again, and whether there is a better option now (instead.py)."""
     import instead as m
+    return m
+
+
+def daily():
+    """Up to five new repos a day, and how each turned out (daily.py)."""
+    import daily as m
     return m
 
 STATE = os.environ.get("STATE_DIRECTORY", "data")
@@ -285,6 +291,7 @@ def setup():
     track_spotted()
     newsletter().setup()
     instead().setup()
+    daily().setup()
 
 
 def meta(k, v=None):
@@ -728,12 +735,19 @@ def raw_gh(full, path):
 
 
 def gh_readme(full):
+    text = ""
     for name in ("README.md", "readme.md", "Readme.md", "README.rst", "README"):
         try:
-            return fetch(raw_gh(full, name), timeout=10)[:60000].decode("utf-8", "replace")
+            text = fetch(raw_gh(full, name), timeout=10)[:60000].decode("utf-8", "replace")
+            break
         except Exception:
             continue
-    return ""
+    if len(text) < 100:  # another name or folder (docs/README.md, README.MD), or a link to one: GitHub's API knows which it shows
+        try:
+            text = fetch(f"https://api.github.com/repos/{full}/readme", {**gh_headers(), "Accept": "application/vnd.github.raw+json"}, timeout=10)[:60000].decode("utf-8", "replace")
+        except Exception:
+            pass
+    return text
 
 
 def gh_files(full):
@@ -1109,12 +1123,15 @@ SOURCE_PER_HOUR = int(os.environ.get("NEXTFIT_SOURCE_PER_HOUR", "120"))  # two o
 SOURCE_EVERY = 30  # days before a project is checked again
 
 
-def check_sources(limit=SOURCE_PER_HOUR):
+def check_sources(limit=SOURCE_PER_HOUR, ids=None):
     """Reads the files of new, reviewed GitHub projects: never checked ones first, then the oldest checks. One that gets no
-    answer is tried again the next day and keeps the check it had. Stops when GitHub's limit is reached."""
+    answer is tried again the next day and keeps the check it had. Stops when GitHub's limit is reached.
+    With ids: those projects, now, however recent their last check (the daily five)."""
     rows = db().execute("""SELECT id, name FROM items WHERE source='github' AND kind='rising' AND worded_at IS NOT NULL
                            AND COALESCE(json_extract(health, '$.code.next'), '') <= ?
                            ORDER BY COALESCE(json_extract(health, '$.code.next'), ''), score DESC LIMIT ?""", (iso(now())[:10], limit)).fetchall()
+    if ids is not None:
+        rows = db().execute(f"SELECT id, name FROM items WHERE id IN ({','.join('?' * len(ids))})", ids).fetchall()
     full, done = threading.Event(), 0
 
     def one(r):
@@ -2107,6 +2124,10 @@ def cycle():
         instead().run()  # older projects being shared again, next to their closest rivals
     except Exception as e:
         errors.append(f"instead: {e}")
+    try:
+        daily().run()  # today's five, and how the earlier ones are doing
+    except Exception as e:
+        errors.append(f"daily five: {e}")
     t = now()
     meta("at", iso(t))
     meta("next", iso(t + timedelta(seconds=EVERY)))
@@ -3363,6 +3384,17 @@ def track_spotted():
         db().commit()
 
 
+def picks_data(days=75):
+    """For testing the rule behind daily picks on the past: each new GitHub repo's dates, verdict and star history, and the ones
+    GitHub took down since. Public facts only, packed (gzip, base64) because it goes through a job's log. Reads, never writes."""
+    rows = db().execute("""SELECT id, created, first_seen, worded_at, verdict, stars, last_seen, tracked_at, tracked_stars, hist, lang, topic,
+                           licence_kind, readme_len, json_extract(health, '$.code.found.copied') AS code
+                           FROM items WHERE source='github' AND created >= ?""", (iso(now() - timedelta(days=days))[:10],)).fetchall()
+    out = {"at": iso(now()), "rows": [{**dict(r), "hist": json.loads(r["hist"] or "{}")} for r in rows],
+           "gone": [dict(r) for r in db().execute("SELECT id, at FROM gone")]}
+    return base64.b64encode(gzip.compress(json.dumps(out, separators=(",", ":")).encode())).decode()
+
+
 def spotted(limit=30):
     """Worth it projects that grew the most since Nextfit started counting them: at least 300 more stars (likes on
     Hugging Face) and a quarter more than then."""
@@ -4594,6 +4626,7 @@ def llms_txt():
               f"- [Overview]({SITE}/api/overview): topic counts and the projects rising this week.",
               f"- [MCP server]({SITE}/mcp): connect an AI assistant to Nextfit (Streamable HTTP, no key). Tools: search_projects, get_project, list_topics, spotted_early.",
               f"- [Spotted early]({SITE}/early): Worth it projects that kept growing after Nextfit found them, with their star count then and now.",
+              f"- [Five new repos a day]({SITE}/daily): up to five fast-growing GitHub projects under a month old, picked daily by a rule, and a [scorecard]({SITE}/daily/scorecard) of how each turned out ([JSON]({SITE}/api/daily)).",
               f"- [RSS]({SITE}/feed.xml): the newest reviews.", f"- [Sitemap]({SITE}/sitemap.xml): the main pages, the strongest project pages and new projects whose files were checked. Every reviewed project has a page at /p/<id>.", "",
               "## Rules", "",
               "- \"Worth it\" only comes from a full review, and only stands with a licence, an update in the last six months, a reasonable setup and medium or high confidence.",
@@ -4692,6 +4725,8 @@ def sitemap():
     urls = "".join(f"<url><loc>{SITE}/p/{html.escape(urllib.parse.quote(r['id'], safe=':/'))}</loc><lastmod>{r['worded_at'][:10]}</lastmod></url>" for r in rows)
     topics = "".join(f"<url><loc>{SITE}/t/{t[0]}</loc><changefreq>hourly</changefreq></url>" for t in TOPICS)
     topics += "".join(f"<url><loc>{SITE}/u/{u[0]}</loc><changefreq>hourly</changefreq></url>" for u in USES)
+    if daily().shown_day():
+        topics += "".join(f"<url><loc>{SITE}{p}</loc><changefreq>daily</changefreq></url>" for p in ("/daily", "/daily/scorecard"))
     if instead().live():
         topics += f"<url><loc>{SITE}/instead</loc><changefreq>daily</changefreq></url>" + "".join(f"<url><loc>{html.escape(instead().url(o))}</loc><lastmod>{o['at']}</lastmod></url>" for o in instead().shown())
     return f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>{SITE}/</loc><changefreq>hourly</changefreq></url><url><loc>{SITE}/skills</loc><changefreq>daily</changefreq></url><url><loc>{SITE}/prompts</loc><changefreq>monthly</changefreq></url><url><loc>{SITE}/tokens</loc><changefreq>monthly</changefreq></url><url><loc>{SITE}/stack</loc><changefreq>monthly</changefreq></url><url><loc>{SITE}/early</loc><changefreq>daily</changefreq></url><url><loc>{SITE}/tested</loc><changefreq>weekly</changefreq></url><url><loc>{SITE}/about</loc><changefreq>monthly</changefreq></url><url><loc>{SITE}/contact</loc></url><url><loc>{SITE}/privacy</loc></url>{topics}{urls}</urlset>'
@@ -4741,7 +4776,7 @@ def migrate_old_shelf():
 
 # ---------- the server ----------
 
-PLAIN_PAGES = {"/skills", "/prompts", "/tokens", "/stack", "/tested", "/early", "/instead", "/about", "/contact", "/privacy"}
+PLAIN_PAGES = {"/skills", "/prompts", "/tokens", "/stack", "/tested", "/early", "/instead", "/daily", "/daily/scorecard", "/about", "/contact", "/privacy"}
 
 
 def tidy_path(path):
@@ -4875,6 +4910,12 @@ class Handler(BaseHTTPRequestHandler):
                 o = instead().one(urllib.parse.unquote(path[9:]))
                 if o:
                     return self.send(200, instead().page(o), "text/html; charset=utf-8", "public, max-age=1800")
+            if path == "/daily":
+                return self.send(200, daily().today_page(), "text/html; charset=utf-8", "public, max-age=600")
+            if path == "/daily/scorecard":
+                return self.send(200, daily().scorecard_page(), "text/html; charset=utf-8", "public, max-age=600")
+            if path == "/api/daily":
+                return self.send(200, daily().api())
             if path in ("/early", "/early/"):
                 return self.send(200, early_page(), "text/html; charset=utf-8", "public, max-age=1800")
             if path in ("/about", "/about/"):
@@ -4990,6 +5031,12 @@ if __name__ == "__main__":
         new = embed([item_text(r) for r in rows], timeout=300) or []
         sims = [sum(a * b for a, b in zip(n, struct.unpack(f"<{DIMS}f", r["v"]))) for n, r in zip(new, rows)]
         print(json.dumps({"compared": len(sims), "min": min(sims, default=0), "mean": sum(sims) / max(1, len(sims))}))
+    elif sys.argv[1:] == ["picks-data"]:
+        packed = picks_data()
+        print("\n".join("DATA " + packed[i:i + 4000] for i in range(0, len(packed), 4000)))
+    elif sys.argv[1:] == ["daily-five"]:  # today's picks now, without waiting for the hour they are due
+        got = daily().pick(force=True)
+        print("already made, or no star counts yet today" if got is None else "\n".join(got) or "none good enough")
     elif sys.argv[1:] == ["instead-examples"]:  # make some comparisons now and list them, for the owner to look at
         print(instead().examples())
     elif sys.argv[1:2] == ["instead-live"] and sys.argv[2:] in (["on"], ["off"]):

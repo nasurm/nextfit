@@ -152,6 +152,8 @@ svg { flex: none; }
 .hero h1 { margin: 0; font-size: 30px; line-height: 1.12; font-weight: 800; letter-spacing: -.035em; }
 .hero h1 span + span { color: var(--accent); }
 .hero p { margin: 6px 0 0; color: var(--ink2); font-size: 14px; max-width: 62ch; }
+.daily-link { padding: 12px 6px; margin-inline: -2px -6px; color: var(--accent-ink); font-weight: 650; white-space: nowrap; text-decoration: underline; text-underline-offset: 3px; }  /* the padding is a thumb-sized target; inline, so it moves nothing */
+@media (min-width: 1000px) { .hero p { max-width: 90ch; } }  /* room for the link on the same line */
 .hero .stats { margin: 0; color: var(--muted); font-size: 12px; font-weight: 500; white-space: nowrap; display: inline-flex; align-items: center; gap: 7px; }
 .hero .stats::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--worth); box-shadow: 0 0 0 3px var(--worth-bg); }
 :root[lang="ar"] .hero h1 { letter-spacing: 0; line-height: 1.35; }
@@ -559,7 +561,7 @@ body:has(.nt-card) .ixt { display: none; }
 /* short screens: the list keeps the room */
 @media (max-height: 760px) and (min-width: 821px) {
   .main { gap: 12px; padding-top: 16px; }
-  .hero p { display: none; }
+  .hero > div { display: flex; align-items: baseline; gap: 14px; } .hero p { margin: 0; } .hero p span { display: none; }  /* only the link stays, beside the headline */
   .hero h1 { font-size: 24px; }
   .rc-why { -webkit-line-clamp: 1; min-height: 0; }
 }
@@ -692,7 +694,7 @@ body:has(.nt-card) .ixt { display: none; }
     <section class="hero" aria-labelledby="h-title">
       <div>
         <h1 id="h-title"><span data-i="hero1">Find it</span> <span data-i="hero2">before anyone else does.</span></h1>
-        <p data-i="hero_p">New open-source tools and AI models, rated the hour they start trending.</p>
+        <p><span data-i="hero_p">New open-source tools and AI models, rated the hour they start trending.</span> <a class="daily-link" href="/daily" data-i="daily_picks">Daily picks</a></p>
       </div>
       <p class="stats" id="stats" hidden></p>
       <a class="acct" id="acct-d" href="account?signin=1"><span class="ini" aria-hidden="true"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="5" /> <path d="M20 21a8 8 0 0 0-16 0" /></svg><span data-i="sign_in">Sign in</span></a>
@@ -851,7 +853,7 @@ addEventListener("DOMContentLoaded", function () {
   // ---------- words: English and Arabic. The projects' own text (from the reviews) stays in English. ----------
   var STR = {
     en: {
-      tagline: "The next thing that fits.", hero1: "Find it", hero2: "before anyone else does.",
+      tagline: "The next thing that fits.", daily_picks: "Daily picks", hero1: "Find it", hero2: "before anyone else does.",
       hero_p: "New open-source tools and AI models, rated the hour they start trending.",
       stats: "{n} projects · {w} full reviews · updated {a}",
       search_label: "Search projects", search_ph: "Search a tool, or describe what you need…",
@@ -905,7 +907,7 @@ addEventListener("DOMContentLoaded", function () {
       r_wrong_topic: "Wrong topic for me", r_too_advanced: "Too advanced", r_too_basic: "Too basic", r_not_useful: "Not useful", r_have_alternative: "I already have an alternative"
     },
     ar: {
-      tagline: "الشيء القادم الذي يناسبك.", hero1: "تلقاه", hero2: "قبل أي أحد.",
+      tagline: "الشيء القادم الذي يناسبك.", daily_picks: "اختيارات اليوم", hero1: "تلقاه", hero2: "قبل أي أحد.",
       hero_p: "أدوات مفتوحة المصدر ونماذج ذكاء اصطناعي جديدة، مُقيَّمة في الساعة التي تبدأ فيها بالانتشار.",
       stats: "{n} مشروع · {w} مراجعة كاملة · آخر تحديث {a}",
       search_label: "ابحث في المشاريع", search_ph: "ابحث عن أداة، أو صف ما تحتاجه…",

@@ -1246,12 +1246,19 @@ for _n, _a, _say in (("search_projects", {"limit": "abc"}, "limit must be a whol
     _r = call(_n, _a)
     assert _r["isError"] and _say in _r["content"][0]["text"], (_n, _a)
 assert not call("search_projects", {"limit": "3", "topic": ""})["isError"]  # clients that send "3" or an empty field still work
-_srv.shutdown()
 print("ok")
 
 
+# the export behind the test of daily picks: public facts of new GitHub repos, nothing about the owner or readers
+import base64, gzip
+data = json.loads(gzip.decompress(base64.b64decode(tophub.picks_data())))
+assert data["rows"] and all(r["id"].startswith("gh:") for r in data["rows"])
+assert set(data["rows"][0]) == {"id", "created", "first_seen", "worded_at", "verdict", "stars", "last_seen", "tracked_at", "tracked_stars", "hist", "lang", "topic", "licence_kind", "readme_len", "code"}
+
 # ---------- look at this instead (instead.py): the rules, the checks on the model's answer, the pages and the opener ----------
 swp = tophub.instead()
+assert swp.PER_DAY == 0  # off by default
+swp.PER_DAY = 12
 _old = tophub.iso(tophub.now() - timedelta(days=900))
 
 
@@ -1279,13 +1286,13 @@ assert not swp.good_rival(tool("stale/pdfz", 9000, 10, pushed=tophub.iso(tophub.
 assert not swp.good_rival({**rival, "source_check": {"warning": "a copy"}}, hyped)
 assert swp.candidates(5)[0]["id"] == "gh:big/pdfold"
 
-READ = {"big/pdfold": "PdfOld needs a server. It can sign documents with your own certificate and run scripts. " + "More words here. " * 40,
-        "other/pdfnew": "PdfNew runs entirely in your browser, so files never leave your device. Merge up to 20 files. " + "More words here. " * 40}
+READ = {"big/pdfold": "PdfOld needs a server. It can sign documents with your own certificate and run scripts. " + "More words here. " * 90,
+        "other/pdfnew": "PdfNew runs entirely in your browser, so files never leave your device. Merge up to 20 files. " + "More words here. " * 90}
 tophub.gh_readme = lambda full: READ.get(full, "")
 good = {"outcome": "switch", "rival": "gh:other/pdfnew", "why": "It runs entirely in your browser, so there is no server to set up.",
         "proof": "runs entirely in your browser, so files never leave your device", "stay_if": "Stay with pdfold if you need to sign documents with your own certificate.",
         "stay_proof": "sign documents with your own certificate"}
-yes = {"same_job": True, "true": True, "only_there": True, "problem": ""}
+yes = {**dict.fromkeys(swp.SURE, True), "problem": ""}
 
 
 def said(*answers):
@@ -1300,9 +1307,18 @@ for change, why in [({"proof": "works offline on every phone ever made"}, "not i
                     ({"outcome": "none"}, "nothing"), ({"stay_proof": "runs entirely in your browser"}, "not in"), ({"why": None}, "missing")]:
     r = swp.compare(hyped, [rival], said({**good, **change}, yes))
     assert r[0] == "none" and why in r[2]["turned_away"], (change, r)
-for no in ("same_job", "true", "only_there"):  # any doubt in the second look: nothing is shown
+for no in swp.SURE:  # any doubt in the second look: nothing is shown
     assert swp.compare(hyped, [rival], said(good, {**yes, no: False}))[0] == "none"
 assert swp.compare(hyped, [rival], said(good, {**yes, "true": "yes"}))[0] == "none"
+assert got[2]["why"].endswith("set up.") and not got[2]["why"].endswith("..")
+# the first real batch hinted that one project had a backdoor its rival's README reported in copies of something else
+READ["other/pdfnew"] += " Prebuilt images published under someone/pdfnew contained an unauthenticated command-execution backdoor."
+for change in ({"proof": "contained an unauthenticated command-execution backdoor"}, {"why": "It removes the backdoor found in images of pdfold."}):
+    r = swp.compare(hyped, [rival], said({**good, **change}, yes))
+    assert r[0] == "none" and "unsafe" in r[2]["turned_away"], r
+asked = []
+swp.compare(hyped, [rival], lambda p: asked.append(p) or json.dumps(good if len(asked) == 1 else yes))
+assert "People are recommending big/pdfold" in asked[0] and "{A}" not in asked[0] and '"stay_proof_is_from": "big/pdfold"' in asked[1]
 
 # an hour's run: a model failure saves nothing; a good answer is kept and not asked again
 _ep, _ask, _riv = tophub.llm_endpoint, tophub.ask, swp.rivals
@@ -1319,7 +1335,32 @@ assert swp.run(1) == 0 and not tophub.db().execute("SELECT 1 FROM swaps").fetcho
 answers = said(good, yes)
 tophub.ask = lambda ep, prompt: answers(prompt)
 assert swp.run(1) == 1 and "gh:big/pdfold" not in [c["id"] for c in swp.candidates(9)]
+with tophub.lock:  # today's results from older checks: the examples go through all of them, not just the first
+    kept = [tuple(r) for r in tophub.db().execute("SELECT id, at, outcome, rival, body FROM swaps")]
+    tophub.db().execute("DELETE FROM swaps")
+    tophub.db().commit()
+two = [{**hyped, "id": f"gh:old/{n}"} for n in "ab"]
+_cand, swp.candidates = swp.candidates, lambda n: [i for i in two if not any(swp.current(r) for r in tophub.db().execute("SELECT body FROM swaps WHERE id=?", (i["id"],)))][:n]
+for i in two:
+    swp.save(i["id"], "none", None, {})
+with tophub.lock:
+    tophub.db().execute("UPDATE swaps SET body='{}'")
+    tophub.db().commit()
+assert "2 turned away" in swp.examples()
+swp.candidates = _cand
+with tophub.lock:
+    tophub.db().execute("DELETE FROM swaps")
+    tophub.db().executemany("INSERT INTO swaps(id, at, outcome, rival, body) VALUES(?,?,?,?,?)", kept)
+    tophub.db().commit()
 tophub.llm_endpoint, tophub.ask, swp.rivals = _ep, _ask, _riv
+
+with tophub.lock:  # made under older checks: not shown, and made again
+    keep = tophub.db().execute("SELECT body FROM swaps WHERE id='gh:big/pdfold'").fetchone()["body"]
+    tophub.db().execute("UPDATE swaps SET body=? WHERE id='gh:big/pdfold'", (json.dumps({**json.loads(keep), "v": 1}),))
+assert swp.one("gh:big/pdfold") is None and "gh:big/pdfold" in [c["id"] for c in swp.candidates(9)]
+with tophub.lock:
+    tophub.db().execute("UPDATE swaps SET body=? WHERE id='gh:big/pdfold'", (keep,))
+    tophub.db().commit()
 
 # the pages: escaped, linked, honest, never ads; the sitemap only knows them once they are live
 o = swp.one("gh:BIG/pdfold")
@@ -1352,4 +1393,83 @@ assert swp.for_reader(rs, {"gh:big/pdfold": "using"}, set(), nl.fits, {"web"})["
 assert swp.for_reader(rs, {"gh:other/pdfnew": "using"}, set(), nl.fits, {"ops"}) is None              # they moved already
 tool("other/pdfnew", 9000, 10, verdict="maybe")                                                        # the rival's verdict fell
 assert swp.one("gh:big/pdfold") is None and swp.shown() == []
+
+# ---------- five new repos a day (daily.py): the rule, one set a day, the follow-up and the pages ----------
+dly, _real = tophub.daily(), (tophub.now, tophub.get_json, source.scan)
+_t0 = tophub.now().replace(hour=13)
+_day = lambda n=0: tophub.iso(_t0 + timedelta(days=n))[:10]
+_good, _bad = _scan(["README.md", "LICENSE", "package.json", "src/a.ts", "tests/a.test.ts"], {"package.json": "{}"}), _scan(["files/button.png", ".github/tnUMWFzZuNwMlyh", "index.html"])
+assert not _bad["advisories"] and _bad["copied"]
+
+
+def _new(name, stars, gain, verdict="maybe", lic="MIT", age=10, seen=0):
+    """A new repo, counted three days ago and on day `seen`, that gained `gain` stars a day."""
+    tophub.upsert(tophub.gh_row(repo(name.split("/")[1], owner=name.split("/")[0], stargazers_count=stars, lic=lic, desc="Does one small job"), "devtools", "rising"), tophub.iso(_t0))
+    tophub.db().execute("UPDATE items SET stars=?, created=?, hist=?, verdict=?, worded_at=?, card=? WHERE id=?",
+                        (stars, _day(-age), json.dumps({_day(seen - 3): stars - 3 * gain, _day(seen): stars}), verdict, tophub.iso(_t0),
+                         json.dumps({"what": "Does one <small> job.", "verdict": verdict, "reason": "r"}), "gh:" + name))
+    tophub.db().commit()
+
+
+tophub.db().execute("UPDATE items SET created='2020-01-01'"); tophub.db().commit()  # the earlier tests' projects are not new
+for _n in range(4):
+    _new(f"fast{_n}/app", 400 + _n, 60 - _n)
+_new("fast0/second", 400, 50)                      # an owner's second project
+_new("fake/app", 400, 90); _new("evil/app", 400, 80); _new("quiet/app", 400, 80)  # a copied page ; a malicious package ; no answer
+_new("notworth/app", 400, 90, verdict="not"); _new("nolicence/app", 400, 90, lic=None); _new("old/app", 400, 90, age=40)
+_new("slow/app", 400, 5); _new("stale/app", 400, 90, seen=-1)                      # not counted today
+
+
+def _files(full, *a):
+    if full == "quiet/app":
+        raise OSError("no answer")
+    return _bad if full == "fake/app" else {**_good, "advisories": {"x 1": ["MAL-1"]}} if full == "evil/app" else _good
+
+
+def _github(url, *a, **k):
+    n = _counts.get(url.split("/repos/")[1], 500)
+    if isinstance(n, int):
+        return {"stargazers_count": n}
+    raise urllib.error.HTTPError(url, 404, "gone", {}, None) if n == "gone" else OSError("no answer")
+
+
+_counts = {}
+try:
+    source.scan, tophub.get_json = _files, _github
+    assert "The first picks appear here soon" in _get("/daily")[2] and "/daily</loc>" not in _get("/sitemap.xml")[2]
+    tophub.now = lambda: _t0.replace(hour=9)
+    assert dly.pick() is None                                                       # not before the day's counts are in
+    tophub.now = lambda: _t0
+    assert dly.pick() == [f"gh:fast{_n}/app" for _n in range(4)], [dict(r) for r in tophub.db().execute("SELECT id FROM picks")]
+    assert dly.pick() is None and dly.pick(force=True) is None                      # once a day
+    _rand = {r["id"] for r in tophub.db().execute("SELECT id FROM picks WHERE role='random'")}
+    assert len(_rand) == 5 and not any(i in _rand for i in ("gh:fast0/app", "gh:old/app", "gh:stale/app"))
+    _p = _get("/daily")[2]
+    assert "fast0" not in _p.split("<ol>")[0] and _p.count('class="row"') == 4 and "+60 stars a day" in _p and "Does one &lt;small&gt; job." in _p
+    assert "adsbygoogle" not in _p and "notworth" not in _p and _get("/daily/")[0] in (200, 301, 308)
+    assert 'href="/daily"' in _get("/")[2]  # one small link near the top of the homepage
+    assert "First results" in _get("/daily/scorecard")[2] and "/daily/scorecard</loc>" in _get("/sitemap.xml")[2]
+    # a week on: one doubled, one stood still, one vanished, one gave no answer; the random ones stood still
+    tophub.now = lambda: _t0 + timedelta(days=7)
+    _counts = {"fast0/app": 900, "fast1/app": 401, "fast2/app": "gone", "fast3/app": "down", **{i[3:]: 400 for i in _rand}}
+    dly.follow()
+    assert dly.score()[7] == {"pick": (3, 1), "random": (5, 0)} and dly.score()[30]["pick"] == (0, 0)
+    _p = _get("/daily/scorecard")[2]
+    assert "33%" in _p and "1 of 3" in _p and "No longer on GitHub" in _p and "+125%" in _p and not any(i[3:] in _p for i in _rand)
+    assert "No longer on GitHub" in _get("/daily")[2]
+    # a mark is written once; a later rise does not turn a miss into a hit, and what vanished stays a miss
+    tophub.now = lambda: _t0 + timedelta(days=9)
+    _counts = {**_counts, "fast1/app": 5000, "fast3/app": 1000}
+    dly.follow()
+    assert dly.score()[7]["pick"] == (4, 2)
+    tophub.drop("gh:fast2/app"); tophub.db().commit()                               # out of the catalog, still on the scorecard
+    assert "fast2" not in _get("/daily/scorecard")[2].split("<ol>")[0] and _get("/daily/scorecard")[2].count("No longer on GitHub") == 1
+    # no star counts at all is not a weak day; a day when nothing is good enough is
+    assert dly.pick() is None and not tophub.db().execute("SELECT 1 FROM pick_days WHERE day=?", (_day(9),)).fetchone()
+    _new("slow/later", 400, 2, seen=9)
+    assert dly.pick() == [] and "Weak days stay empty" in _get("/daily")[2]
+    assert len(json.loads(_get("/api/daily")[2])["picks"]) == 4 and "random" in json.loads(_get("/api/daily")[2])["score"]["7"]
+finally:
+    tophub.now, tophub.get_json, source.scan = _real
+_srv.shutdown()
 print("ok")

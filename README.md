@@ -71,10 +71,15 @@ scripts, tests, and known vulnerabilities (osv.dev) in the package versions thei
   `brand/og-kit.bin` (Manrope's letters, the logo and the verdict pills, baked by `tools/build_og_kit.py`).
 - **Spotted early** (`/early`): Worth it projects that kept growing after Nextfit first found them, with their star count
   then and now. Counting starts the first time a project is seen (for older ones, at the oldest count kept).
+- **Five new repos a day** (`/daily`, `daily.py`): after 12:00 UTC a rule picks up to five GitHub projects under 30 days old: 50+ stars,
+  ranked by stars gained a day over the last three days (10+) divided by the square root of their stars, not rated Not worth it, an open-source licence,
+  and files that pass a source check made that day. One pick per owner in 30 days, one per project ever. Every pick is saved with that day's stars and
+  followed for 90 days; `/daily/scorecard` shows how many grew by half or more after 7, 30 and 90 days, misses and vanished repos
+  included, next to random new repos drawn the same days. No ads on these pages. Data: `/api/daily`. Ops → `daily-five` picks now.
 - **Look at this instead** (`/instead`, `instead.py`): when a project over a year old is being passed around again (5,000+
   stars, 100+ of them this week, at 1.2 times its usual pace) or a reader marked it "Already using", Nextfit compares it with
   the closest Worth it rivals. The model must quote the README line behind each claim, code checks the quotes and numbers,
-  and a second question tries to prove the answer wrong; any doubt and nothing is shown. At most 12 a day. One opens each
+  and a second question tries to prove the answer wrong; any doubt and nothing is shown. The hourly run is off (`NEXTFIT_SWAPS_PER_DAY`, 0): the free model's comparisons were too often wrong. One opens each
   briefing, once per reader and project. No ads on these pages. **Off until switched on**: Ops → `instead-examples` makes some and lists
   them, `instead-live on` shows them to readers, `instead-live off` stops.
 - **MCP server** (`https://nextfit.dev/mcp`, Streamable HTTP, read-only, no key): `search_projects`, `get_project`,
