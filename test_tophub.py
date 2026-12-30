@@ -1386,6 +1386,7 @@ try:
     _p = _get("/daily")[2]
     assert "fast0" not in _p.split("<ol>")[0] and _p.count('class="row"') == 4 and "+60 stars a day" in _p and "Does one &lt;small&gt; job." in _p
     assert "adsbygoogle" not in _p and "notworth" not in _p and _get("/daily/")[0] in (200, 301, 308)
+    assert 'href="/daily"' in _get("/")[2]  # one small link near the top of the homepage
     assert "First results" in _get("/daily/scorecard")[2] and "/daily/scorecard</loc>" in _get("/sitemap.xml")[2]
     # a week on: one doubled, one stood still, one vanished, one gave no answer; the random ones stood still
     tophub.now = lambda: _t0 + timedelta(days=7)
