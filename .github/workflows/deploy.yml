@@ -2,10 +2,11 @@ name: Deploy
 
 # Pushes to main deploy Nextfit to the shared OCI server (p-proj-01): one container on 127.0.0.1:8091,
 # bound to localhost; nextfit.dev reaches it through Caddy in oci-edge.
+# Only main, not pull requests or branches: GitHub's free minutes are shared by every private repository. Run the checks locally
+# before merging, or start this by hand on a branch (Actions, Deploy, Run workflow): it checks there and doesn't deploy.
 on:
   push:
     branches: [main]
-  pull_request:
   workflow_dispatch:
 
 concurrency:
@@ -34,7 +35,7 @@ jobs:
 
   deploy:
     needs: check
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
