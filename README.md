@@ -189,3 +189,15 @@ python3 tophub.py serve         # http://127.0.0.1:8080/, a cycle every hour
 ## Licence
 
 MIT, see [LICENSE](LICENSE). The Manrope letters baked into `brand/og-kit.bin` are under the SIL Open Font Licence.
+
+## Nextfit's take (write-ups from a Kaggle batch)
+
+`writeups.py` holds the facts a write-up may use (Nextfit's own review, health numbers, the 3 nearest projects in the
+catalog, its own test run; never the owner's project names), the prompt, and the check that turns away an answer
+using a number the facts don't hold, a link, or too many words. `kaggle/writeups.ipynb` builds the facts from the
+public API and runs Qwen3-30B-A3B-Instruct-2507 (Q4_K_M GGUF, llama.cpp, two T4s) over them; start with `PILOT = 50`
+and read `pilot.html`. On the server, `tophub.py import-writeups <file|->` checks each one again against the facts
+the model was given (each line carries them, so stars that moved since the run don't reject it), skips and reports a
+broken or failing line without stopping, and stores the rest with their facts. `/writeups` and `?preview=1` work only
+for a signed-in admin (NEXTFIT_ADMIN_EMAILS); anyone else gets Not found or the plain page. They show on project pages
+for everyone only after `tophub.py writeups-live on`.

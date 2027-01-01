@@ -1039,6 +1039,67 @@ _st, _loc, _ = _get("/p/" + _pid.upper().replace("GH:", "gh:"))
 assert _pid.upper().replace("GH:", "gh:") == _pid or (_st == 301 and _loc == f"{tophub.SITE}/p/{_pid}"), (_st, _loc)
 _st, _loc, _ = _get("/p/" + _pid + "/")
 assert _st == 301 and _loc == f"{tophub.SITE}/p/{_pid}", (_st, _loc)
+# Nextfit's take (writeups.py): facts only Nextfit holds, an answer that strays is turned away, hidden until switched on
+import writeups as _wu
+_it = tophub.item(_pid)
+_f = tophub.writeup_facts(_it)
+assert "ours" not in _f and "projects" not in _f and _f["name"] == _it["name"]
+_good = {"summary": "A tool for teams.", "pick_if": ["You want it small."], "skip_if": ["You need support."], "compare": "", "health": ""}
+assert _wu.check(_f, _good) == [], _wu.check(_f, _good)
+assert any("numbers not in the facts" in b for b in _wu.check(_f, {**_good, "summary": "Used by 987654 teams."}))
+assert any("link" in b for b in _wu.check(_f, {**_good, "summary": "See https://example.com now."}))
+assert _wu.check(_f, {**_good, "pick_if": []}) and _wu.check(_f, {"summary": "x"})
+assert _wu.parse('```json\n{"summary": "a"}\n```') == {"summary": "a"}
+_res = tophub.import_writeups([json.dumps({"id": _pid, "writeup": _good, "model": "test"}),
+                               json.dumps({"id": _pid, "writeup": {**_good, "summary": "Has 987654 users."}}),
+                               json.dumps({"id": "gh:nobody/never-was", "writeup": _good})])
+assert _res["kept"] == 1 and _res["skipped"] == 2, _res
+# wrong types are turned away by check(), never crash it, and never reach a page
+assert _wu.check(_f, {**_good, "summary": 5}) and _wu.check(_f, {**_good, "pick_if": [7]})
+assert _wu.check(_f, {**_good, "skip_if": "one"}) and _wu.check(_f, {**_good, "compare": ["a"]}) and _wu.check(_f, {**_good, "health": None})
+# one broken line costs that line, not the rest of the file
+_res = tophub.import_writeups(["{not json", json.dumps({"id": _pid, "writeup": {**_good, "summary": 5}}),
+                               json.dumps({"id": _pid, "writeup": {**_good, "pick_if": [7]}}), json.dumps([1, 2]),
+                               json.dumps({"id": _pid, "writeup": _good, "model": "test"})])
+assert _res["kept"] == 1 and _res["skipped"] == 4, _res
+# numbers are checked against the facts the model saw in the batch, so stars that moved since don't reject it
+_then = {**_f, "stars": 4321}
+_cited = {**_good, "summary": "It has 4321 stars and is small."}
+assert _wu.check(_f, _cited) and not _wu.check(_then, _cited)
+_res = tophub.import_writeups([json.dumps({"id": _pid, "writeup": _cited, "facts": _then, "model": "test"})])
+assert _res["kept"] == 1, _res
+assert tophub.writeup_for(_it)[1]["stars"] == 4321  # the page draws its comparison from those same facts
+# batch facts for another project don't count: checked against the server's own instead
+_res = tophub.import_writeups([json.dumps({"id": _pid, "writeup": _cited, "facts": {**_then, "name": "someone else"}})])
+assert _res["kept"] == 0, _res
+tophub.import_writeups([json.dumps({"id": _pid, "writeup": _good, "model": "test"})])
+_st, _, _body = _get("/p/" + _pid)
+assert _st == 200 and "Nextfit's take" not in _body  # hidden until the owner turns them on
+# previews are the owner's: a stranger gets the plain page and no reading list; a signed-in admin gets both
+_st, _, _body = _get("/p/" + _pid + "?preview=1")
+assert _st == 200 and "Nextfit's take" not in _body
+_st, _, _body = _get("/writeups")
+assert _st == 404 and "?preview=1" not in _body
+_boss = tophub.db().execute("SELECT id FROM subscribers WHERE email='boss@x.co' AND confirmed_at IS NOT NULL").fetchone()[0]
+_exp = int(time.time() + 3600)
+_admin = f"nf_s={_boss}.{_exp}.{nl.sign(f's|{_boss}|{_exp}')}"
+def _get_as(path, cookie):
+    c = http.client.HTTPConnection("127.0.0.1", _srv.server_address[1], timeout=20)
+    c.request("GET", path, headers={"Cookie": cookie})
+    r = c.getresponse()
+    out = (r.status, r.getheader("Cache-Control"), r.read().decode("utf-8", "replace"))
+    c.close()
+    return out
+_st, _cc, _body = _get_as("/p/" + _pid + "?preview=1", _admin)
+assert "Nextfit's take" in _body and "A tool for teams." in _body and 'content="noindex"' in _body and _cc == "no-store"
+_st, _cc, _body = _get_as("/writeups", _admin)
+assert _st == 200 and "noindex" in _body and "?preview=1" in _body
+_st, _, _body = _get_as("/writeups", f"nf_s={_boss}.{_exp}.forged")
+assert _st == 404
+tophub.meta("writeups_live", "1")
+_st, _, _body = _get("/p/" + _pid)
+assert "Nextfit's take" in _body and 'content="noindex"' not in _body
+tophub.meta("writeups_live", "0")
 _st, _, _body = _get("/p/gh:nobody/never-was")
 assert _st == 404 and "noindex" in _body and "/search?q=nobody%20never-was" in _body
 tophub.drop(_pid); tophub.db().commit()

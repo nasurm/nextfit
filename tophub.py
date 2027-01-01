@@ -267,6 +267,7 @@ CREATE INDEX IF NOT EXISTS items_worded ON items(worded_at, score DESC);
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS vecs (id TEXT PRIMARY KEY, v BLOB);  -- meaning: 256 float32, unit length (see embed_missing)
 CREATE TABLE IF NOT EXISTS gone (id TEXT PRIMARY KEY, at TEXT);  -- projects taken off the catalog: their old pages say 410 Gone
+CREATE TABLE IF NOT EXISTS writeups (id TEXT PRIMARY KEY, body TEXT, model TEXT, version INTEGER, made_at TEXT, facts TEXT);  -- Nextfit's take, from a Kaggle batch (writeups.py), with the facts it was written from
 CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(id UNINDEXED, name, body, tokenize='unicode61 remove_diacritics 2');
 """
 
@@ -279,6 +280,8 @@ def setup():
                           ("tracked_at", "TEXT"), ("tracked_stars", "INTEGER"), ("worth_at", "TEXT")):
             if col not in have:
                 db().execute(f"ALTER TABLE items ADD COLUMN {col} {kind}")
+        if "facts" not in {r["name"] for r in db().execute("PRAGMA table_info(writeups)")}:
+            db().execute("ALTER TABLE writeups ADD COLUMN facts TEXT")
         db().commit()
     migrate_old_shelf()
     purge_adult()
@@ -2975,6 +2978,89 @@ def brand_tags(url, kind="website", image=None, alt=None, ads=True):
 VERDICT_COLOUR = {"worth": "#3FCF8E", "maybe": "#F2B544", "not": "#F26D6D"}
 
 
+def writeup_facts(it):
+    """The same facts the batch was given, rebuilt from this server's catalog (writeups.facts)."""
+    import writeups
+    return writeups.facts(it, [a for a in (item(i) for i in similar(it["id"])) if a])
+
+
+def writeup_for(it):
+    """(write-up, the facts it was written from, when it was imported), or None. The page draws the comparison list from
+    those same facts, so its numbers match the text even after stars move."""
+    r = db().execute("SELECT body, facts, made_at FROM writeups WHERE id=?", (it["id"],)).fetchone()
+    if not r:
+        return None
+    return json.loads(r["body"]), (json.loads(r["facts"]) if r["facts"] else writeup_facts(it)), r["made_at"]
+
+
+def writeups_live():
+    """Write-ups show on project pages for everyone only once the owner has read the pilot and turned them on."""
+    return meta("writeups_live") == "1"
+
+
+def import_writeups(lines):
+    """Lines of {"id", "writeup", "facts", "model", "version"} from the Kaggle batch. Each is checked again against the
+    facts the model was given in the batch (the line's own "facts", when its name matches the catalog's), so a number
+    that was true at batch time isn't turned away because stars or downloads moved since. A line without facts is
+    checked against this server's own. A line that is broken or fails the check is skipped and reported, never stored,
+    and never stops the rest of the file."""
+    import writeups
+    kept, skipped = 0, []
+    for n, line in enumerate(lines, 1):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            j = json.loads(line)
+            if not isinstance(j, dict) or not isinstance(j.get("id"), str):
+                skipped.append((f"line {n}", "not a write-up line"))
+                continue
+            it = item(j["id"])
+            if not it:
+                skipped.append((j["id"], "not in the catalog"))
+                continue
+            f = j.get("facts")
+            if not (isinstance(f, dict) and f.get("name") == it["name"]):
+                f = writeup_facts(it)
+            bad = writeups.check(f, j.get("writeup"))
+            if bad:
+                skipped.append((j["id"], "; ".join(bad)))
+                continue
+            writeups.html_sections(j["writeup"], f)  # it must draw, or it never reaches a page
+            with lock:
+                db().execute("INSERT OR REPLACE INTO writeups (id, body, model, version, made_at, facts) VALUES (?,?,?,?,?,?)",
+                             (j["id"], json.dumps(j["writeup"], ensure_ascii=False), str(j.get("model", ""))[:80],
+                              int(j.get("version") or writeups.VERSION), iso(now()), json.dumps(f, ensure_ascii=False)))
+                db().commit()
+            kept += 1
+        except Exception as e:  # one bad line costs that line, not the batch
+            skipped.append((f"line {n}", f"{type(e).__name__}: {e}"[:200]))
+    return {"kept": kept, "skipped": len(skipped), "why": skipped[:30]}
+
+
+def owner_reading(h):
+    """Whether this request comes from a signed-in Nextfit admin (NEXTFIT_ADMIN_EMAILS): only they see write-up previews."""
+    try:
+        s = newsletter().session(h)
+        return bool(s and s["email"] in newsletter().admin_emails())
+    except Exception:
+        return False
+
+
+def writeups_preview_page():
+    """/writeups: every project that has a write-up, for the owner to read before they go live. Only a signed-in admin
+    gets it (anyone else gets Not found), and it is kept out of search."""
+    e = html.escape
+    rows = db().execute("SELECT w.id, i.name, i.verdict FROM writeups w JOIN items i ON i.id=w.id ORDER BY i.score DESC").fetchall()
+    lis = "".join(f'<li><a href="{SITE}/p/{e(urllib.parse.quote(r["id"], safe=":/"))}?preview=1">{e(r["name"])}</a> '
+                  f'<small>{VERDICT_EN.get(r["verdict"], "")}</small></li>' for r in rows)
+    state = "live on every project page" if writeups_live() else "hidden: only you see them, through these links, while signed in as an admin"
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Write-ups to read · Nextfit</title><meta name="robots" content="noindex, nofollow">
+<style>body{{font:15px/1.6 system-ui,sans-serif;max-width:760px;margin:0 auto;padding:24px 18px;color:#C3CAD6;background:#0F141D}}a{{color:#9DBEFF}}small{{color:#8C96A8}}</style></head><body>
+<h1>Write-ups to read</h1><p>{len(rows)} projects have one. They are {state}.</p><ol>{lis}</ol></body></html>"""
+
+
 # AdSense turned the site down for "low value content" (Dec 2026): thousands of short AI reviews. Only the strongest project
 # pages are offered to Google (its index and the sitemap) and carry ads. The rest stay open to people, AI assistants and
 # other search engines. A tested project's page is offered too; whether it carries ads: tested.ads. New projects are offered
@@ -3007,7 +3093,7 @@ def source_section(c):
             + "".join(f"<li><b style=\"color:{colour[f['tone']]}\">{e(f['label'])}:</b> {e(f['value'])}</li>" for f in c["facts"]) + "</ul>")
 
 
-def project_page(it):
+def project_page(it, preview=False):
     """A project's own page for search engines and shared links, in Nextfit's look; people are sent on to the app."""
     e = html.escape
     title = f"{it['name']}: {VERDICT_EN[it['verdict']]} · Nextfit"
@@ -3034,10 +3120,16 @@ def project_page(it):
         ("Best for", e(it["who"])),
         ("Good for", " · ".join(f'<a href="{SITE}/u/{u}">{e(USE[u][1])}</a>' for u in it.get("uses") or [] if u in USE)),
         ("Setup", e(str(it["effort"]).capitalize())), ("Licence", e(it["licence"] or "None stated") + (f" · {lic}" if lic else ""))) if b)
+    w = writeup_for(it) if (preview or writeups_live()) else None
+    take = ""
+    if w:
+        import writeups
+        take = writeups.html_sections(w[0], w[1]) + f"<p><small>Written by AI from Nextfit's data on {e(str(w[2])[:10])}.</small></p>"
+    robots = '<meta name="robots" content="noindex">' if preview else ""  # a preview is for the owner, not for search
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{e(title)}</title><meta name="description" content="{e(desc[:300])}"><link rel="canonical" href="{SITE}/p/{e(it['id'])}">
+<title>{e(title)}</title>{robots}<meta name="description" content="{e(desc[:300])}"><link rel="canonical" href="{SITE}/p/{e(it['id'])}">
 <meta property="og:title" content="{e(f"{it['name']}: {VERDICT_EN[it['verdict']]}. {it['reason']}")}"><meta property="og:description" content="{e(desc[:300])}">
-{brand_tags(f"{SITE}/p/{e(it['id'])}", "article", og_url(it), f"{it['name']}: {VERDICT_EN[it['verdict']]} on Nextfit. {it['reason']}", ads=good and tested.ads(it["tested"]))}{"" if offered(it) else '<meta name="googlebot" content="noindex, follow">'}
+{brand_tags(f"{SITE}/p/{e(it['id'])}", "article", og_url(it), f"{it['name']}: {VERDICT_EN[it['verdict']]} on Nextfit. {it['reason']}", ads=good and tested.ads(it["tested"]) and not preview)}{"" if offered(it) else '<meta name="googlebot" content="noindex, follow">'}
 <style>body{{font:15px/1.65 Manrope,system-ui,sans-serif;max-width:760px;margin:0 auto;padding:28px 18px 48px;color:#C3CAD6;background:#0F141D;overflow-wrap:anywhere}}
 h1,h2,b,dd{{color:#F5F7FA}}h1{{font-size:30px;line-height:1.15;letter-spacing:-.03em;margin:18px 0 8px}}h2{{font-size:16px;margin:28px 0 6px}}
 a{{color:#9DBEFF}}small{{color:#8C96A8}}pre{{background:#090D14;color:#E5E9F2;padding:14px;border-radius:12px;white-space:pre-wrap;font:12.5px/1.6 ui-monospace,monospace}}
@@ -3054,7 +3146,7 @@ ul.rel{{padding-left:18px}}.share{{display:flex;align-items:center;gap:8px;margi
 <dl>{fits}</dl>{tested.line(it.get("tested"), it["id"])}
 <p class="share"><small>SHARE</small>{share}<button type="button" data-pic="Instagram" title="Instagram" aria-label="Instagram" style="background:linear-gradient(45deg,#F58529,#DD2A7B 50%,#8134AF 75%,#515BD4);border-color:transparent"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="20" x="2" y="2" rx="5" ry="5" /><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" /><line x1="17.5" x2="17.51" y1="6.5" y2="6.5" /></svg></button><button type="button" data-pic="TikTok" title="TikTok" aria-label="TikTok" style="background:#000"><svg viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/></svg></button><button type="button" title="Copy link" aria-label="Copy link" onclick="navigator.clipboard.writeText(location.href.split('#')[0]).then(()=>{{this.title='Copied';this.style.borderColor='#3FCF8E'}})"><svg viewBox="0 0 24 24" fill="none" stroke="#F5F7FA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></svg></button></p></section>
 {tested.measured(it.get("tested"))}{"" if fake else found}
-{f"<h2>Business fit</h2><p>{e(it['business'])}</p>" if it['business'] else ""}<h2>Technical fit</h2><p>{e(it['technical'])}</p>
+{take}{f"<h2>Business fit</h2><p>{e(it['business'])}</p>" if it['business'] else ""}<h2>Technical fit</h2><p>{e(it['technical'])}</p>
 {f"<h2>Try it locally</h2><pre>{e(run)}</pre>" if run else ""}
 {"<h2>Project health</h2><ul>" + "".join(f"<li><b>{e(h['label'])}:</b> {e(h['value'])}</li>" for h in it['health']) + "</ul>" if it['health'] else ""}
 <h2>Check it yourself</h2><p>{" · ".join(f'<a href="{e(l["url"])}">{e(l["label"])}</a>' for l in it['evidence'])}</p>
@@ -4778,12 +4870,18 @@ class Handler(BaseHTTPRequestHandler):
                 pid = urllib.parse.unquote(path[3:])
                 it = item(pid)
                 if it:
+                    if params.get("preview") == "1":  # the owner's preview; anyone else gets the plain page (never cached either way)
+                        return self.send(200, project_page(it, preview=owner_reading(self)), "text/html; charset=utf-8", "no-store")
                     return self.send(200, project_page(it), "text/html; charset=utf-8", "public, max-age=3600")
                 same = item_nocase(pid.rstrip("/"))  # GitHub and Hugging Face names ignore case, and links to them vary
                 if same:
                     return self.redirect(f"{SITE}/p/{urllib.parse.quote(same['id'], safe=':/')}")
                 dropped = was_dropped(pid.rstrip("/"))
                 return self.send(410 if dropped else 404, missing_page(pid.rstrip("/"), dropped), "text/html; charset=utf-8", "public, max-age=3600")
+            if path in ("/writeups", "/writeups/"):  # the owner's reading list: not found for anyone else
+                if not owner_reading(self):
+                    return self.send(404, "Not found", "text/plain; charset=utf-8", "no-store")
+                return self.send(200, writeups_preview_page(), "text/html; charset=utf-8", "no-store")
             if path == "/sitemap.xml":
                 return self.send(200, sitemap(), "application/xml; charset=utf-8", "public, max-age=3600")
             if path == "/feed.xml":
@@ -4922,6 +5020,12 @@ if __name__ == "__main__":
         have = {r["id"] for r in db().execute("SELECT id FROM items")}
         save_vecs([(i, v) for i, v in pairs if i in have])
         print(f"imported {sum(i in have for i, _ in pairs)} of {len(pairs)} vectors")
+    elif sys.argv[1:2] == ["import-writeups"]:  # Nextfit's take from the Kaggle batch: a file, or "-" for stdin
+        src = sys.stdin if sys.argv[2:3] in (["-"], []) else open(sys.argv[2], encoding="utf-8")
+        print(json.dumps(import_writeups(src), indent=1))
+    elif sys.argv[1:2] == ["writeups-live"]:  # on: show write-ups on every project page; off: only at /writeups previews
+        meta("writeups_live", "1" if sys.argv[2:3] == ["on"] else "0")
+        print("write-ups are", "live" if writeups_live() else "hidden")
     elif sys.argv[1:] == ["embed-check"]:  # how close this server's vectors are to the stored ones, for 20 projects
         rows = db().execute("SELECT i.*, v.v FROM items i JOIN vecs v ON v.id=i.id ORDER BY random() LIMIT 20").fetchall()
         new = embed([item_text(r) for r in rows], timeout=300) or []

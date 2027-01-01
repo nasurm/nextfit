@@ -59,6 +59,7 @@ services:
       - ../instead.py:/app/instead.py:ro
       - ../daily.py:/app/daily.py:ro
       - ../tested.py:/app/tested.py:ro
+      - ../writeups.py:/app/writeups.py:ro  # Nextfit's take: facts, prompt and check shared with the Kaggle batch
       - ../tested.html:/app/tested.html:ro
       - ../tested:/app/tested:ro
       - data:/data
